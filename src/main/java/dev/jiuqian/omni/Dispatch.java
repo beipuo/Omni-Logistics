@@ -17,13 +17,17 @@ final class Dispatch<T> {
     }
 
     static <T> int once(Port<T> port, T buffered, int limit) {
+        return once(port,buffered,limit,0);
+    }
+
+    static <T> int once(Port<T> port,T buffered,int limit,int batch) {
         if (limit <= 0) return 0;
         boolean fresh = port.count(buffered) == 0;
         T offer = fresh ? port.peek(limit) : buffered;
         int size = port.count(offer);
         if (size <= 0 || size > limit) return 0;
         int room = Math.min(size, port.space(offer, size));
-        if (room <= 0) return 0;
+        if (room <= 0 || (fresh && room < batch)) return 0;
         T actual = fresh ? port.take(room) : buffered;
         int amount = port.count(actual);
         if (amount <= 0) return 0;

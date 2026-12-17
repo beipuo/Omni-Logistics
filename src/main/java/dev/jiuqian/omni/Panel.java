@@ -31,7 +31,7 @@ public final class Panel extends GuiScreen implements GhostReceiver {
     @SubscribeEvent
     public static void models(ModelRegistryEvent event) {
         RenderingRegistry.registerEntityRenderingHandler(Clip.class, ClipRender::new);
-        for (Item item : new Item[]{Omni.shell, Omni.wrench, Omni.accelerator, Omni.clip}) {
+        for (Item item : new Item[]{Omni.shell, Omni.wrench, Omni.accelerator, Omni.clip, Omni.dimensional, Omni.nativeChip, Omni.eternal, ConsoleControl.shell}) {
             ModelLoader.setCustomModelResourceLocation(item, 0,
                     new ModelResourceLocation(item.getRegistryName(), "inventory"));
         }

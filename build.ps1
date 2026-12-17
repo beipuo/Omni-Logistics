@@ -57,13 +57,14 @@ $cp = @(
 $work = "build\local-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $classes = "$work\classes"
 $tests = "$work\tests"
-$release = 'build\libs\omnilogistics-0.2.0-alpha.jar'
+$release = 'build\libs\omnilogistics-0.3.0-alpha.jar'
 New-Item -Type Directory -Force $classes,$tests,'build\libs' | Out-Null
 $src = @(Get-ChildItem src\main\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
 $opts = @('-proc:none','-encoding','UTF-8','--release','21','-classpath',($cp -join ';'),'-d',$classes)
 runChecked javac ($opts + $src)
-$spec = @(Get-ChildItem src\test\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
-if($RunBaselineTests -and $spec.Count) {
+if($RunBaselineTests) {
+ $spec = @(Get-ChildItem src\test\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
+ if (!$spec.Count) {throw 'No retained baseline test sources'}
  $cfg = Join-Path $pwd "$work\log4j2.xml"
  [IO.File]::WriteAllText($cfg,'<Configuration><Appenders><Console name="Stdout"><PatternLayout pattern="%p %m%n"/></Console></Appenders><Loggers><Root level="warn"><AppenderRef ref="Stdout"/></Root></Loggers></Configuration>')
  $testcp = ($cp + $classes + $tests) -join ';'
@@ -88,6 +89,10 @@ try {
 } finally { $zip.Dispose() }
 $check = (javap -classpath "$work\production.jar" dev.jiuqian.omni.Relay | Out-String)
 if(!$check.Contains('func_73660_a(') -or !$check.Contains('func_189515_b(')) {throw 'SRG remap failed'}
+$runtime = (javap -classpath "$work\production.jar" dev.jiuqian.omni.Clip dev.jiuqian.omni.NetworkBook dev.jiuqian.omni.MatrixPanel | Out-String)
+foreach ($method in 'func_70071_h_', 'func_184230_a', 'func_70014_b', 'func_70037_a', 'func_76184_a', 'func_189551_b', 'func_73863_a') {
+ if (!$runtime.Contains("$method(")) {throw "Missing production callback $method"}
+}
 & "$PSScriptRoot\verify.ps1" -Jar "$work\production.jar"
 Copy-Item -LiteralPath "$work\production.jar" -Destination $release -Force
 Get-FileHash $release | Format-List

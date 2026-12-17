@@ -28,7 +28,7 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
     }
 
     private boolean allowed(ItemStack item) {
-        return !item.isEmpty() && from.filter.matches(item) && to.filter.matches(item);
+        return !item.isEmpty() && from.matches(item) && to.matches(item);
     }
 
     @Override public ItemStack peek(int limit) {

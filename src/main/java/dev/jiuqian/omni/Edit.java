@@ -18,6 +18,12 @@ import net.minecraftforge.fml.common.network.simpleimpl.*;
 
 /** Limit wire allocations, then validate the requested settings on the owning server thread. */
 public final class Edit {
+    public static boolean remote(EntityPlayerMP p, java.util.UUID id, java.util.function.BooleanSupplier gate) {
+        Matrix m = Matrix.find(id);
+        if (m == null || !m.permits(p,false) || gate == null || !gate.getAsBoolean()) return false;
+        MatrixEdit.show(p,m,0,gate);
+        return true;
+    }
     static void show(EntityPlayerMP p, Relay r) {
         r.token = ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE);
         r.expires = r.getWorld().getTotalWorldTime() + 1200;
@@ -126,9 +132,7 @@ public final class Edit {
 
         private Relay resolve(WorldServer w, BlockPos at, int entity) {
             if (!Clip.usable(w,at)) return null;
-            if (entity == 0) return w.getTileEntity(at) instanceof Relay r ? r : null;
-            Entity found = w.getEntityByID(entity);
-            return found instanceof Clip clip && clip.anchor().equals(at) ? clip.node : null;
+            return entity == 0 && w.getTileEntity(at) instanceof Relay r ? r : null;
         }
 
         private ItemStack sampleOf(Request m, EntityPlayerMP p, Relay r) {

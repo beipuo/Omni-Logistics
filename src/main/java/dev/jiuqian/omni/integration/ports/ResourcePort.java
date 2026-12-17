@@ -17,6 +17,7 @@ import net.minecraftforge.fml.common.Loader;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 
 /** Internal sided server-only endpoint, resolved anew for each dispatch. */
 public abstract class ResourcePort {
@@ -47,28 +48,34 @@ public abstract class ResourcePort {
                 && !tile.isInvalid() && world.isBlockLoaded(tile.getPos(), false)
                 && world.getTileEntity(tile.getPos()) == tile;
         if (!live.getAsBoolean()) return null;
+        String selectedId = resource == null ? "" : resource;
         if (ae) return medium == FLUID && Loader.isModLoaded("ae2")
-                ? AeFluidPort.open(tile, face, owner, resource) : null;
+                ? AeFluidPort.open(tile, face, owner, selectedId) : null;
         return switch (medium) {
             case FLUID -> {
                 var cap = CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY;
-                var handler = cap == null ? null : tile.getCapability(cap, face);
-                yield handler == null ? null : fluid(handler, live);
+                yield cap == null || tile.getCapability(cap, face) == null ? null
+                        : fluid(() -> tile.getCapability(cap, face), live, selectedId);
             }
             case ENERGY -> {
                 var cap = CapabilityEnergy.ENERGY;
-                var handler = cap == null ? null : tile.getCapability(cap, face);
-                yield handler == null ? null : energy(handler, live);
+                yield cap == null || tile.getCapability(cap, face) == null ? null
+                        : energy(() -> tile.getCapability(cap, face), live);
             }
-            case GAS -> Loader.isModLoaded("mekanism") ? GasPort.open(tile, face, live) : null;
+            case GAS -> Loader.isModLoaded("mekanism") ? GasPort.open(tile, face, live, selectedId) : null;
             default -> null;
         };
     }
 
     public final NBTTagCompound peek(int amount) {
+        return peek(amount,p -> true,java.util.List.of());
+    }
+
+    public final NBTTagCompound peek(int amount, java.util.function.Predicate<NBTTagCompound> desirable,
+                                    java.util.List<String> suggested) {
         selected = empty();
         if (amount <= 0 || !live.getAsBoolean()) return empty();
-        selected = observed(withdraw(amount, true, empty()), amount).copy();
+        selected = observed(preview(amount,desirable,suggested),amount).copy();
         return selected.copy();
     }
 
@@ -112,10 +119,16 @@ public abstract class ResourcePort {
     }
 
     public final NBTTagCompound send(NBTTagCompound parcel) {
+        return send(parcel, Integer.MAX_VALUE);
+    }
+
+    /** Try at most limit from this parcel and return the entire undelivered remainder. */
+    public final NBTTagCompound send(NBTTagCompound parcel, int limit) {
         if (parcel == null || parcel.isEmpty()) return empty();
         int amount = count(parcel);
-        if (amount <= 0 || !live.getAsBoolean()) return parcel.copy();
-        int accepted = checked(deposit(parcel, amount, false), amount);
+        int requested = Math.min(amount, limit);
+        if (requested <= 0 || !live.getAsBoolean()) return parcel.copy();
+        int accepted = checked(deposit(parcel, requested, false), requested);
         if (accepted == amount) return empty();
         NBTTagCompound residue = parcel.copy();
         residue.setInteger("Amount", amount - accepted);
@@ -130,10 +143,15 @@ public abstract class ResourcePort {
         return identity != null && identity == second.storageIdentity();
     }
 
+    NBTTagCompound preview(int amount,java.util.function.Predicate<NBTTagCompound> desirable,java.util.List<String> suggested) {
+        NBTTagCompound offer=observed(withdraw(amount,true,empty()),amount);
+        return !offer.isEmpty() && desirable.test(offer) ? offer : empty();
+    }
+
     abstract NBTTagCompound withdraw(int amount, boolean simulate, NBTTagCompound chosen);
     abstract int deposit(NBTTagCompound parcel, int amount, boolean simulate);
 
-    private NBTTagCompound observed(NBTTagCompound parcel, int requested) {
+    final NBTTagCompound observed(NBTTagCompound parcel, int requested) {
         if (parcel.isEmpty()) return parcel;
         if (count(parcel) == 0) throw new IllegalStateException("Malformed resource parcel returned");
         checked(count(parcel), requested);
@@ -161,12 +179,40 @@ public abstract class ResourcePort {
         return result;
     }
 
-    static ResourcePort fluid(IFluidHandler handler, BooleanSupplier live) {
+    private static ResourcePort fluid(Supplier<IFluidHandler> endpoint, BooleanSupplier live, String selectedId) {
         return new ResourcePort(FLUID, live) {
+            @Override NBTTagCompound preview(int amount,java.util.function.Predicate<NBTTagCompound> desirable,
+                                             java.util.List<String> suggested) {
+                NBTTagCompound ordinary=super.preview(amount,desirable,suggested);
+                if(!ordinary.isEmpty()) return ordinary;
+                IFluidHandler handler=endpoint.get();
+                if(handler==null) return empty();
+                var tanks=handler.getTankProperties();
+                if(tanks!=null) for(int i=0;i<Math.min(tanks.length,16);i++) {
+                    if(tanks[i]==null) continue;
+                    FluidStack contents=tanks[i].getContents();
+                    if(contents==null || contents.amount<=0) continue;
+                    String id=FluidRegistry.getFluidName(contents);
+                    if(id==null || !selectedId.isEmpty() && !selectedId.equals(id)) continue;
+                    NBTTagCompound key=makeParcel(FLUID,id,amount,contents.tag);
+                    NBTTagCompound offer=observed(withdraw(amount,true,key),amount);
+                    if(!offer.isEmpty() && matches(key,offer) && desirable.test(offer)) return offer;
+                }
+                for (String id:suggested.stream().limit(12).toList()) {
+                    if(!selectedId.isEmpty() && !selectedId.equals(id)) continue;
+                    NBTTagCompound key=makeParcel(FLUID,id,amount,null);
+                    NBTTagCompound offer=observed(withdraw(amount,true,key),amount);
+                    if(!offer.isEmpty() && matches(key,offer) && desirable.test(offer)) return offer;
+                }
+                return empty();
+            }
             @Override NBTTagCompound withdraw(int amount, boolean simulate, NBTTagCompound chosen) {
+                IFluidHandler handler = endpoint.get();
+                if (handler == null) return empty();
                 FluidStack result;
                 if (chosen.isEmpty()) {
-                    result = handler.drain(amount, false);
+                    result = selectedId.isEmpty() ? handler.drain(amount, false)
+                            : previewFluid(handler, selectedId, amount);
                 } else {
                     FluidStack exact = fluidStack(chosen, amount);
                     result = exact == null ? null : handler.drain(exact, !simulate);
@@ -178,10 +224,31 @@ public abstract class ResourcePort {
             }
 
             @Override int deposit(NBTTagCompound parcel, int amount, boolean simulate) {
+                IFluidHandler handler = endpoint.get();
+                if (handler == null || (!selectedId.isEmpty() && !selectedId.equals(parcel.getString("Id")))) return 0;
                 FluidStack stack = fluidStack(parcel, amount);
                 return stack == null ? 0 : handler.fill(stack, !simulate);
             }
         };
+    }
+
+    /** Tank properties are only used to discover variants, never to promise a drain. */
+    private static FluidStack previewFluid(IFluidHandler handler, String id, int amount) {
+        var fluid = FluidRegistry.getFluid(id);
+        if (fluid == null || !id.equals(FluidRegistry.getFluidName(fluid))) return null;
+        var tanks = handler.getTankProperties();
+        if (tanks != null) for (var tank : tanks) {
+            if (tank == null) continue;
+            FluidStack contents = tank.getContents();
+            if (contents == null || contents.amount <= 0 || contents.getFluid() != fluid) continue;
+            FluidStack key = new FluidStack(fluid, amount, contents.tag == null ? null : contents.tag.copy());
+            FluidStack result = handler.drain(key.copy(), false);
+            if (result != null && result.amount != 0 && result.isFluidEqual(key)) return result;
+        }
+        // A handler can implement keyed drain without advertising detailed tank properties.
+        FluidStack plain = new FluidStack(fluid, amount);
+        FluidStack result = handler.drain(plain.copy(), false);
+        return result != null && result.isFluidEqual(plain) ? result : null;
     }
 
     private static FluidStack fluidStack(NBTTagCompound parcel, int amount) {
@@ -190,15 +257,17 @@ public abstract class ResourcePort {
                 parcel.hasKey("Tag") ? parcel.getCompoundTag("Tag").copy() : null);
     }
 
-    static ResourcePort energy(IEnergyStorage handler, BooleanSupplier live) {
+    private static ResourcePort energy(Supplier<IEnergyStorage> endpoint, BooleanSupplier live) {
         return new ResourcePort(ENERGY, live) {
             @Override NBTTagCompound withdraw(int amount, boolean simulate, NBTTagCompound chosen) {
-                int got = handler.canExtract() ? checked(handler.extractEnergy(amount, simulate), amount) : 0;
+                IEnergyStorage handler = endpoint.get();
+                int got = handler != null && handler.canExtract() ? checked(handler.extractEnergy(amount, simulate), amount) : 0;
                 return got == 0 ? empty() : makeParcel(ENERGY, null, got, null);
             }
 
             @Override int deposit(NBTTagCompound parcel, int amount, boolean simulate) {
-                return handler.canReceive() ? handler.receiveEnergy(amount, simulate) : 0;
+                IEnergyStorage handler = endpoint.get();
+                return handler != null && handler.canReceive() ? handler.receiveEnergy(amount, simulate) : 0;
             }
         };
     }

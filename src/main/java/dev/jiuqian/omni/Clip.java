@@ -19,7 +19,7 @@ import java.util.UUID;
 public final class Clip extends Entity {
     private static final DataParameter<Integer> SIDE = EntityDataManager.createKey(Clip.class, DataSerializers.VARINT);
     private static final DataParameter<BlockPos> HOST = EntityDataManager.createKey(Clip.class, DataSerializers.BLOCK_POS);
-    final Relay node = new Relay();
+    final Matrix matrix = new Matrix(this);
     String hostBlock = "";
     UUID hostSeal;
     private static final String SEAL = "OmniLogisticsHost";
@@ -54,8 +54,7 @@ public final class Clip extends Entity {
         }
         hostSeal = identity.getUniqueId(SEAL);
         place();
-        setup();
-        node.claim(owner);
+        matrix.init(owner);
     }
 
     private void place() {
@@ -64,12 +63,6 @@ public final class Clip extends Entity {
         setPosition(host.getX() + .5 + out.getXOffset() * .75,
                 host.getY() + .5 + out.getYOffset() * .75 - height / 2,
                 host.getZ() + .5 + out.getZOffset() * .75);
-    }
-
-    private void setup() {
-        node.mount = this;
-        node.setWorld(world);
-        node.setPos(anchor());
     }
 
     static boolean usable(World w, BlockPos p) {
@@ -89,30 +82,29 @@ public final class Clip extends Entity {
         super.onUpdate();
         if (world.isRemote || !usable(world, host())) return;
         if (!hasHost()) {
-            if (node.hasCargo() && !node.fault && node.source) node.update();
-            if (++absent >= 20 && node.bulk.isEmpty() && !node.fault) remove(true);
+            matrix.tick(false);
+            if (++absent >= 20 && !matrix.hasUnsettled()) remove(true);
             return;
         }
         absent = 0;
-        node.update();
+        matrix.tick(true);
     }
 
     @Override public void onAddedToWorld() {
         super.onAddedToWorld();
         if (!world.isRemote) {
             place();
-            setup();
-            node.reindex();
+            matrix.attach();
         }
     }
 
     @Override public void onRemovedFromWorld() {
-        if (!world.isRemote) node.onChunkUnload();
+        if (!world.isRemote) matrix.detach();
         super.onRemovedFromWorld();
     }
 
     @Override public void setDead() {
-        if (!world.isRemote) node.onChunkUnload();
+        if (!world.isRemote) matrix.detach();
         super.setDead();
     }
 
@@ -123,19 +115,19 @@ public final class Clip extends Entity {
 
     @Override public boolean processInitialInteract(EntityPlayer p, EnumHand hand) {
         if (hand != EnumHand.MAIN_HAND || p.getHeldItemMainhand().getItem() != Omni.wrench) return false;
-        if (!world.isRemote && p instanceof EntityPlayerMP player && !(player instanceof FakePlayer) && node.mayEdit(player)) {
+        if (!world.isRemote && p instanceof EntityPlayerMP player && matrix.permits(player,true)) {
             if (p.isSneaking()) {
-                // Ambiguous transfers must be inspected, never converted back into items.
-                if (!node.fault && node.bulk.isEmpty()) remove(!p.capabilities.isCreativeMode);
-                else p.sendStatusMessage(new net.minecraft.util.text.TextComponentTranslation("omni.cargo_lock"), true);
-            } else Edit.show(player, node);
+                if (!matrix.hasUnsettled()) remove(!p.capabilities.isCreativeMode);
+                else player.sendStatusMessage(new net.minecraft.util.text.TextComponentTranslation("omni.cargo_lock"),true);
+            } else MatrixEdit.show(player,matrix,0,() -> matrix.permits(player,true)
+                    && player.getHeldItemMainhand().getItem() == Omni.wrench);
         }
         return true;
     }
 
     private void remove(boolean drop) {
         if (isDead) return;
-        node.release();
+        matrix.release();
         if (drop) InventoryHelper.spawnItemStack(world, posX, posY, posZ, new ItemStack(Omni.clip));
         setDead();
     }
@@ -145,7 +137,7 @@ public final class Clip extends Entity {
         nbt.setByte("Side", (byte) outward().getIndex());
         nbt.setString("Block", hostBlock);
         if (hostSeal != null) nbt.setUniqueId("Seal",hostSeal);
-        nbt.setTag("Node", node.writeState(new NBTTagCompound()));
+        nbt.setTag("Matrix", matrix.write());
     }
 
     @Override protected void readEntityFromNBT(NBTTagCompound nbt) {
@@ -153,7 +145,7 @@ public final class Clip extends Entity {
         dataManager.set(SIDE, EnumFacing.byIndex(nbt.getByte("Side")).getIndex());
         hostBlock = nbt.getString("Block");
         hostSeal = nbt.hasUniqueId("Seal") ? nbt.getUniqueId("Seal") : null;
-        setup();
-        node.readState(nbt.getCompoundTag("Node"));
+        if (nbt.hasKey("Matrix",10)) matrix.read(nbt.getCompoundTag("Matrix"));
+        else matrix.migrate(nbt.getCompoundTag("Node"));
     }
 }

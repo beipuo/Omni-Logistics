@@ -18,13 +18,13 @@ import net.minecraftforge.fml.common.registry.EntityEntryBuilder;
 import net.minecraftforge.fml.relauncher.Side;
 import org.apache.logging.log4j.Logger;
 
-@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.2.0-alpha",
+@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.3.0-alpha",
      acceptedMinecraftVersions = "[1.12.2]", dependencies = "required-after:forge@[14.23.5.2864,);after:ae2")
 @Mod.EventBusSubscriber(modid = Omni.ID)
 public final class Omni {
     public static final String ID = "omnilogistics";
     static Block relay;
-    static Item shell, wrench, accelerator, clip;
+    static Item shell, wrench, accelerator, clip, dimensional, nativeChip, eternal;
     static SimpleNetworkWrapper wire;
     static Logger log;
 
@@ -32,13 +32,24 @@ public final class Omni {
     public void start(FMLPreInitializationEvent event) {
         log = event.getModLog();
         GameRegistry.registerTileEntity(Relay.class, id("relay"));
-        wire = NetworkRegistry.INSTANCE.newSimpleChannel("omni_relay_v2");
+        ConsoleControl.init(this);
+        wire = NetworkRegistry.INSTANCE.newSimpleChannel("omni_relay_v3");
         wire.registerMessage(Edit.Show.class, Edit.Snapshot.class, 0, Side.CLIENT);
         wire.registerMessage(Edit.Apply.class, Edit.Request.class, 1, Side.SERVER);
+        wire.registerMessage(MatrixEdit.Show.class, MatrixEdit.View.class, 2, Side.CLIENT);
+        wire.registerMessage(MatrixEdit.Apply.class, MatrixEdit.Command.class, 3, Side.SERVER);
     }
 
     @Mod.EventHandler
-    public void stop(FMLServerStoppedEvent event) { Relay.clearRoutes(); }
+    public void stop(FMLServerStoppedEvent event) { Relay.clearRoutes(); Matrix.reset(); MatrixEdit.reset(); ConsoleControl.stop(); }
+
+    @SubscribeEvent
+    public static void logout(net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent event) {
+        if (!event.player.world.isRemote) {
+            MatrixEdit.logout(event.player.getUniqueID());
+            ConsoleControl.logout(event.player.getUniqueID());
+        }
+    }
 
     static ResourceLocation id(String key) { return new ResourceLocation(ID, key); }
 
@@ -52,11 +63,15 @@ public final class Omni {
     @SubscribeEvent
     public static void items(RegistryEvent.Register<Item> event) {
         shell = new ItemBlock(relay).setRegistryName(id("relay"));
-        wrench = accessory("wrench").setMaxStackSize(1);
+        wrench = new WrenchItem().setRegistryName(id("wrench")).setTranslationKey(ID+".wrench")
+                .setCreativeTab(CreativeTabs.REDSTONE).setMaxStackSize(1);
         accelerator = accessory("accelerator");
         clip = new ClipItem().setRegistryName(id("clip")).setTranslationKey(ID + ".clip")
                 .setCreativeTab(CreativeTabs.REDSTONE);
-        event.getRegistry().registerAll(shell, wrench, accelerator, clip);
+        dimensional = accessory("dimensional");
+        nativeChip = accessory("native_chip");
+        eternal = accessory("eternal_module");
+        event.getRegistry().registerAll(shell, wrench, accelerator, clip, dimensional, nativeChip, eternal);
     }
 
     @SubscribeEvent

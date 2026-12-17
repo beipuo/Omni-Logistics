@@ -1,6 +1,7 @@
 package dev.jiuqian.omni;
 
 import java.awt.Rectangle;
+import java.util.ArrayList;
 import java.util.List;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.IModRegistry;
@@ -10,20 +11,21 @@ import mezz.jei.api.gui.IGuiProperties;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiScreen;
 import net.minecraft.item.ItemStack;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 @JEIPlugin
 @SideOnly(Side.CLIENT)
-public final class HeiGhostPlugin implements IModPlugin, IGhostIngredientHandler<Panel> {
+public final class HeiGhostPlugin implements IModPlugin, IGhostIngredientHandler<ChannelFilters> {
     @Override public void register(IModRegistry registry) {
-        // Panel is a GuiScreen, not a GuiContainer: HEI needs its occupied area too.
-        registry.addGuiScreenHandler(Panel.class, p -> new Bounds(p.panelArea(), p.width, p.height));
-        registry.addGhostIngredientHandler(Panel.class, this);
+        // HEI needs the occupied screen bounds for plain GuiScreen as well as the targets.
+        registry.addGuiScreenHandler(ChannelFilters.class, p -> new Bounds(p.panelArea(), p.width, p.height));
+        registry.addGhostIngredientHandler(ChannelFilters.class, this);
     }
 
     private record Bounds(Rectangle area, int width, int height) implements IGuiProperties {
-        @Override public Class<? extends GuiScreen> getGuiClass() { return Panel.class; }
+        @Override public Class<? extends GuiScreen> getGuiClass() { return ChannelFilters.class; }
         @Override public int getGuiLeft() { return area.x; }
         @Override public int getGuiTop() { return area.y; }
         @Override public int getGuiXSize() { return area.width; }
@@ -32,24 +34,26 @@ public final class HeiGhostPlugin implements IModPlugin, IGhostIngredientHandler
         @Override public int getScreenHeight() { return height; }
     }
 
-    @Override public <I> List<Target<I>> getTargets(Panel panel, I ingredient, boolean doStart) {
-        if (!(ingredient instanceof ItemStack item) || item.isEmpty()) return List.of();
-        Rectangle area = panel.ghostArea();
-        if (area == null || area.isEmpty()) return List.of();
-        return List.of(new Target<I>() {
-            @Override public Rectangle getArea() { return new Rectangle(area); }
-            @Override public void accept(I value) {
-                if (!(value instanceof ItemStack stack) || Minecraft.getMinecraft().currentScreen != panel
-                        || !area.equals(panel.ghostArea())) return;
-                ItemStack sample;
-                try {
-                    sample = FilterPolicy.copyOne(stack);
-                } catch (IllegalArgumentException invalid) {
-                    return; // Unsupported wildcard or excessive tag: leave the draft unchanged.
+    private static boolean supported(Object ingredient) {
+        return (ingredient instanceof ItemStack stack && !stack.isEmpty())
+                || (ingredient instanceof FluidStack fluid && fluid.getFluid() != null);
+    }
+
+    @Override public <I> List<Target<I>> getTargets(ChannelFilters panel, I ingredient, boolean doStart) {
+        if (!supported(ingredient)) return List.of();
+        List<Target<I>> targets = new ArrayList<>(RouteFilter.SIZE);
+        for (int i = 0; i < RouteFilter.SIZE; ++i) {
+            int slot = i;
+            Rectangle area = panel.ghostArea(slot);
+            targets.add(new Target<I>() {
+                @Override public Rectangle getArea() { return new Rectangle(area); }
+                @Override public void accept(I value) {
+                    if (supported(value) && Minecraft.getMinecraft().currentScreen == panel
+                            && area.equals(panel.ghostArea(slot))) panel.acceptGhost(slot, value);
                 }
-                panel.acceptGhost(sample);
-            }
-        });
+            });
+        }
+        return List.copyOf(targets);
     }
 
     @Override public void onComplete() {}
