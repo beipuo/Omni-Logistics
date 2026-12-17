@@ -28,7 +28,7 @@ public final class ChannelFilters extends GuiScreen {
     private final String[] labels = new String[RouteFilter.SIZE];
     private int x, y, selected;
     private GuiTextField resource, paths;
-    private GuiButton type, mode, deny, any, hand, clear, save, bankMode;
+    private GuiButton type, mode, deny, any, hand, clear, save, bankMode, choose, inventory;
     private NBTTagCompound valid;
     private String error = "";
 
@@ -105,14 +105,16 @@ public final class ChannelFilters extends GuiScreen {
         mode = button(1, 67, 140, 116);
         deny = button(2, 89, 12, 116);
         any = button(3, 89, 140, 116);
-        hand = button(4, 111, 12, 116);
+        hand = button(4, 111, 12, 53);
+        inventory = button(10, 111, 68, 60);
         clear = button(5, 111, 140, 116);
         button(6, 184, 12, 116).displayString = tr("cancel");
         save = button(7, 184, 140, 116);
         save.displayString = tr("done");
         resource = new GuiTextField(20, fontRenderer, x + 13, y + 113, 114, 16);
         resource.setMaxStringLength(96);
-        paths = new GuiTextField(21, fontRenderer, x + 13, y + 133, 242, 16);
+        paths = new GuiTextField(21, fontRenderer, x + 13, y + 133, 114, 16);
+        choose = button(9, 132, 140, 116);
         paths.setMaxStringLength(FilterPolicy.MAX_SELECTION);
         revalidate();
         select(selected);
@@ -141,13 +143,19 @@ public final class ChannelFilters extends GuiScreen {
         deny.enabled = present;
         any.displayString = tr(chosen.getBoolean("A") ? "any" : "all");
         any.enabled = present && rule == FilterPolicy.SELECTED && !chosen.getBoolean("L");
-        hand.displayString = tr("offhand");
+        hand.displayString = tr("offhand_short");
         hand.visible = kind == RouteFilter.ITEM;
         hand.enabled = hand.visible;
+        inventory.displayString = tr("inventory");
+        inventory.visible = hand.visible;
+        inventory.enabled = inventory.visible;
         clear.displayString = tr("clear");
         clear.enabled = present;
         resource.setVisible(kind != RouteFilter.ITEM);
-        paths.setVisible(present && (rule == FilterPolicy.SELECTED || rule == FilterPolicy.ORE));
+        choose.visible = present && (rule == FilterPolicy.SELECTED || rule == FilterPolicy.ORE);
+        choose.enabled = choose.visible;
+        choose.displayString = tr(rule == FilterPolicy.ORE ? "choose_ore" : "choose_nbt");
+        paths.setVisible(choose.visible && !chosen.hasKey("Rules"));
         if (!resource.getVisible()) resource.setFocused(false);
         if (!paths.getVisible()) paths.setFocused(false);
         bankMode.displayString = tr(draft.getBoolean("All") ? "bank_all" : "bank_any");
@@ -200,6 +208,7 @@ public final class ChannelFilters extends GuiScreen {
                 chosen.removeTag("A");
                 chosen.removeTag("L");
                 chosen.removeTag("P");
+                chosen.removeTag("Rules");
                 write(selected, chosen);
                 select(selected);
             }
@@ -229,6 +238,18 @@ public final class ChannelFilters extends GuiScreen {
                 mc.displayGuiScreen(parent);
             }
             case 8 -> {draft.setBoolean("All", !draft.getBoolean("All")); revalidate();}
+            case 9 -> {
+                int slot = selected;
+                try {
+                    mc.displayGuiScreen(new FilterConditions(this, chosen, edited -> write(slot, edited)));
+                } catch (RuntimeException invalid) {
+                    error = tr("invalid_rule", slot + 1);
+                }
+            }
+            case 10 -> {
+                int slot = selected;
+                mc.displayGuiScreen(new FilterInventory(this, sample -> acceptGhost(slot, sample)));
+            }
             default -> {}
         }
         refresh();
@@ -260,6 +281,11 @@ public final class ChannelFilters extends GuiScreen {
         }
         resource.drawTextBox();
         paths.drawTextBox();
+        if (entry(selected).hasKey("Rules", 9)) {
+            int n = entry(selected).getTagList("Rules", 10).tagCount();
+            drawString(fontRenderer, fontRenderer.trimStringToWidth(tr("condition_count", n), 115),
+                    x + 13, y + 136, 0xffb9e2db);
+        }
         String help = help();
         drawString(fontRenderer, fontRenderer.trimStringToWidth(help, 242), x + 12, y + 155, 0xffafc1cd);
         String footer = error.isEmpty() ? tr("scope") : error;
@@ -287,7 +313,9 @@ public final class ChannelFilters extends GuiScreen {
 
     private String help() {
         NBTTagCompound entry = entry(selected);
-        if (entry.getByte("M") == FilterPolicy.SELECTED) return tr(entry.getBoolean("L") ? "legacy" : "nbt_paths");
+        if (entry.getByte("M") == FilterPolicy.SELECTED) {
+            return tr(entry.hasKey("Rules") ? "visual_ready" : entry.getBoolean("L") ? "legacy" : "nbt_paths");
+        }
         if (entry.getByte("M") == FilterPolicy.ORE) return tr("ore_name");
         if (kinds[selected] != RouteFilter.ITEM) return tr("registry_name");
         return tr("drop");

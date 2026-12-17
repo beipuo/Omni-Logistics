@@ -26,7 +26,7 @@ final class RouteFilter {
     static final int NAME = FilterPolicy.ITEM;
     static final RouteFilter ANY = new RouteFilter(new NBTTagCompound(), new Rule[SIZE]);
 
-    private static final Set<String> FIELDS = Set.of("K", "M", "D", "A", "L", "P", "Id", "Damage", "Tag", "C");
+    private static final Set<String> FIELDS = Set.of("K", "M", "D", "A", "L", "P", "Id", "Damage", "Tag", "C", "Rules");
 
     private record Rule(int kind, int mode, boolean deny, String name, boolean plain,
                         ItemStack sample, Predicate<ItemStack> item, Predicate<NBTTagCompound> resource) {}
@@ -75,6 +75,9 @@ final class RouteFilter {
                 || (legacy && any)) {
             throw new IllegalArgumentException("Invalid filter mode fields");
         }
+        if (draft.hasKey("Rules") && (mode != FilterPolicy.SELECTED || draft.hasKey("P") || legacy)) {
+            throw new IllegalArgumentException("Conflicting NBT selectors");
+        }
         NBTTagCompound tag = draft.hasKey("Tag") ? draft.getCompoundTag("Tag") : null;
         boolean capsOmitted = flag(draft, "C");
         if (capsOmitted && (kind != ITEM || mode == FilterPolicy.EXACT)) {
@@ -84,7 +87,7 @@ final class RouteFilter {
             ItemStack sample = ghostItem(draft);
             Predicate<ItemStack> check;
             if (mode == FilterPolicy.SELECTED) {
-                SelectedNbt chosen = SelectedNbt.of(tag, selection, any, legacy);
+                SelectedNbt chosen = selected(draft);
                 check = candidate -> sameItem(sample, candidate) && chosen.matches(candidate.getTagCompound());
             } else {
                 if (mode != FilterPolicy.EXACT && mode != FilterPolicy.ITEM && mode != FilterPolicy.ORE) {
@@ -114,13 +117,20 @@ final class RouteFilter {
                     && Objects.equals(tag, parcel.getTag("Tag"));
             case FilterPolicy.SELECTED -> {
                 if (legacy) throw new IllegalArgumentException("Invalid old resource rule");
-                SelectedNbt chosen = SelectedNbt.of(tag, selection, any, false);
+                SelectedNbt chosen = selected(draft);
                 yield parcel -> name.equals(parcel.getString("Id"))
                         && parcel.hasKey("Tag", 10) && chosen.matches(parcel.getCompoundTag("Tag"));
             }
             default -> throw new IllegalArgumentException("Invalid resource mode");
         };
         return new Rule(kind, mode, deny, name, tag == null, ItemStack.EMPTY, null, check);
+    }
+
+    static SelectedNbt selected(NBTTagCompound entry) {
+        NBTTagCompound sample = entry.hasKey("Tag", 10) ? entry.getCompoundTag("Tag") : null;
+        boolean any = entry.getBoolean("A");
+        return entry.hasKey("Rules") ? SelectedNbt.visual(sample, entry.getTag("Rules"), any)
+                : SelectedNbt.of(sample, entry.getString("P"), any, entry.getBoolean("L"));
     }
 
     private static boolean flag(NBTTagCompound entry, String key) {

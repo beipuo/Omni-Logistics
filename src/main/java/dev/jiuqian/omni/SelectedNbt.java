@@ -6,19 +6,16 @@ import java.util.List;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import net.minecraft.nbt.NBTBase;
-import net.minecraft.nbt.NBTPrimitive;
-import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
+import net.minecraft.nbt.*;
 
-/** A bounded selection of reference values copied from one ghost sample. */
 final class SelectedNbt {
-    private static final int MAX_PATHS = 8, MAX_STEPS = 16, MAX_INDEX = 511;
+    static final int MAX_PATHS = 8;
+    private static final int MAX_STEPS = 16, MAX_INDEX = 511;
     private static final Pattern SELECTOR = Pattern.compile("([^!=<>]+?)(!=|<=|>=|=|<|>)?");
     private static final Pattern STEP = Pattern.compile("([^/\\[\\]]+)((?:\\[[0-9]{1,3}\\])*)");
     private static final Pattern INDEX = Pattern.compile("\\[([0-9]{1,3})\\]");
 
-    private record Node(String key, int index) {
+    record Node(String key, int index) {
         NBTBase at(NBTBase parent) {
             if (key != null && parent instanceof NBTTagCompound compound) return compound.getTag(key);
             if (key == null && parent instanceof NBTTagList list && index < list.tagCount()) return list.get(index);
@@ -26,28 +23,24 @@ final class SelectedNbt {
         }
     }
 
-    private enum Comparison {
-        EQ, NE, LT, LE, GT, GE;
+    enum Comparison {
+        EQ("="), NE("!="), LT("<"), LE("<="), GT(">"), GE(">=");
+        final String symbol;
+
+        Comparison(String symbol) { this.symbol = symbol; }
 
         static Comparison parse(String op) {
-            if (op == null) return EQ;
-            return switch (op) {
-                case "!=" -> NE;
-                case "<" -> LT;
-                case "<=" -> LE;
-                case ">" -> GT;
-                case ">=" -> GE;
-                default -> EQ;
-            };
+            if (op != null) for (Comparison c : values()) if (op.equals(c.symbol)) return c;
+            return EQ;
         }
+
+        boolean ordered() { return this != EQ && this != NE; }
 
         boolean compare(NBTBase candidate, NBTBase reference) {
             if (candidate == null || candidate.getId() != reference.getId()) return false;
             if (this == EQ) return reference.equals(candidate);
             if (this == NE) return !reference.equals(candidate);
-            if (!(candidate instanceof NBTPrimitive actual) || !(reference instanceof NBTPrimitive expected)) {
-                return false;
-            }
+            if (!(candidate instanceof NBTPrimitive actual) || !(reference instanceof NBTPrimitive expected)) return false;
             int c;
             if (candidate.getId() == 5 || candidate.getId() == 6) {
                 double a = actual.getDouble(), b = expected.getDouble();
@@ -66,7 +59,13 @@ final class SelectedNbt {
         }
     }
 
-    private record Check(List<Node> path, Comparison op, NBTBase expected) {}
+    record Leaf(List<Node> path, NBTBase sample) {
+        String label() { return pathLabel(path); }
+    }
+
+    record Check(List<Node> path, Comparison op, NBTBase expected) {
+        String label() { return pathLabel(path) + " " + op.symbol + " " + display(expected); }
+    }
 
     private final List<Check> checks;
     private final boolean any;
@@ -76,11 +75,9 @@ final class SelectedNbt {
         this.any = any;
     }
 
-    /**
-     * Examples: display/Name,ench[0]/lvl>=. Operators compare candidate to the
-     * ghost's value; no literal values need to be serialized separately.
-     * Legacy paths are v0.2's literal top-level keys, including compound values.
-     */
+    List<Check> checks() { return checks; }
+
+    /** Original text syntax remains valid for v0.2 and v0.3 saves. */
     static SelectedNbt of(NBTTagCompound sample, String selection, boolean any, boolean legacy) {
         if (sample == null || selection == null || selection.length() > FilterPolicy.MAX_SELECTION) {
             throw new IllegalArgumentException("NBT sample/selection");
@@ -104,18 +101,100 @@ final class SelectedNbt {
                 op = Comparison.parse(match.group(2));
             }
             NBTBase expected = resolve(sample, path);
-            if (expected == null || (!legacy && (expected instanceof NBTTagCompound || expected instanceof NBTTagList))) {
+            if (expected == null || (!legacy && !isLeaf(expected))) {
                 throw new IllegalArgumentException("NBT path must address an existing leaf");
             }
-            if (op != Comparison.EQ && op != Comparison.NE
-                    && (!(expected instanceof NBTPrimitive n) || !Double.isFinite(n.getDouble()))) {
-                throw new IllegalArgumentException("Ordered comparison needs finite numeric leaf");
-            }
-            if (!checks.add(new Check(path, op, expected.copy()))) {
-                throw new IllegalArgumentException("Duplicate NBT comparison");
-            }
+            if (op.ordered() && !finiteNumber(expected)) throw new IllegalArgumentException("Invalid comparison type");
+            if (!checks.add(new Check(path, op, expected.copy()))) throw new IllegalArgumentException("Duplicate comparison");
         }
         return new SelectedNbt(List.copyOf(checks), any);
+    }
+
+    /** Server-side validation of the visual selector. No free-form SNBT enters this path. */
+    static SelectedNbt visual(NBTTagCompound sample, NBTBase raw, boolean any) {
+        if (sample == null || !(raw instanceof NBTTagList rules) || rules.getTagType() != 10
+                || rules.tagCount() < 1 || rules.tagCount() > MAX_PATHS) {
+            throw new IllegalArgumentException("Invalid visual rule count or type");
+        }
+        List<Check> checks = new ArrayList<>();
+        for (int i = 0; i < rules.tagCount(); i++) {
+            NBTTagCompound rule = rules.getCompoundTagAt(i);
+            NBTTagList pathTag = rule.getTagList("Path", 10);
+            int ordinal = rule.getByte("Op");
+            int fields = rule.hasKey("Value") ? 3 : 2;
+            if (rule.getSize() != fields || !rule.hasKey("Op", 1) || !rule.hasKey("Path", 9)
+                    || ordinal < 0 || ordinal >= Comparison.values().length
+                    || pathTag.tagCount() == 0 || pathTag.tagCount() > MAX_STEPS) {
+                throw new IllegalArgumentException("Invalid visual rule");
+            }
+            List<Node> path = new ArrayList<>();
+            for (int j = 0; j < pathTag.tagCount(); j++) {
+                NBTTagCompound node = pathTag.getCompoundTagAt(j);
+                if (node.getSize() != 1) throw new IllegalArgumentException("Invalid path component");
+                if (node.hasKey("K", 8)) path.add(new Node(node.getString("K"), -1));
+                else if (node.hasKey("I", 2) && node.getShort("I") >= 0 && node.getShort("I") <= MAX_INDEX)
+                    path.add(new Node(null, node.getShort("I")));
+                else throw new IllegalArgumentException("Invalid path component");
+            }
+            NBTBase found = resolve(sample, path);
+            NBTBase reference = rule.hasKey("Value") ? rule.getTag("Value") : found;
+            Comparison op = Comparison.values()[ordinal];
+            if (found == null || !isLeaf(found) || found.getId() != reference.getId()
+                    || (!scalar(found) && !found.equals(reference))
+                    || (op.ordered() && (!finiteNumber(reference) || !finiteNumber(found)))) {
+                throw new IllegalArgumentException("Invalid visual reference");
+            }
+            Check check = new Check(List.copyOf(path), op, reference.copy());
+            if (checks.contains(check)) throw new IllegalArgumentException("Duplicate visual rule");
+            checks.add(check);
+        }
+        return new SelectedNbt(checks, any);
+    }
+
+    static NBTTagList write(List<Check> checks, NBTTagCompound sample) {
+        NBTTagList rules = new NBTTagList();
+        for (Check check : checks) {
+            NBTTagCompound rule = new NBTTagCompound();
+            NBTTagList path = new NBTTagList();
+            for (Node step : check.path) {
+                NBTTagCompound node = new NBTTagCompound();
+                if (step.key != null) node.setString("K", step.key);
+                else node.setShort("I", (short) step.index);
+                path.appendTag(node);
+            }
+            rule.setTag("Path", path);
+            rule.setByte("Op", (byte) check.op.ordinal());
+            if (!check.expected.equals(resolve(sample, check.path))) rule.setTag("Value", check.expected.copy());
+            rules.appendTag(rule);
+        }
+        return rules;
+    }
+
+    static List<Leaf> leaves(NBTTagCompound root) {
+        List<Leaf> leaves = new ArrayList<>();
+        collect(root, List.of(), leaves);
+        return List.copyOf(leaves);
+    }
+
+    private static void collect(NBTBase value, List<Node> path, List<Leaf> leaves) {
+        if (value == null || leaves.size() >= 496 || path.size() > MAX_STEPS) return;
+        if (value instanceof NBTTagCompound compound) {
+            for (String key : compound.getKeySet().stream().sorted().toList()) {
+                collect(compound.getTag(key), append(path, new Node(key, -1)), leaves);
+            }
+        } else if (value instanceof NBTTagList list) {
+            for (int i = 0; i < list.tagCount() && i <= MAX_INDEX; i++) {
+                collect(list.get(i), append(path, new Node(null, i)), leaves);
+            }
+        } else if (!path.isEmpty() && isLeaf(value)) {
+            leaves.add(new Leaf(path, value.copy()));
+        }
+    }
+
+    private static List<Node> append(List<Node> path, Node child) {
+        List<Node> result = new ArrayList<>(path);
+        result.add(child);
+        return List.copyOf(result);
     }
 
     private static List<Node> parsePath(String path) {
@@ -135,13 +214,70 @@ final class SelectedNbt {
         return List.copyOf(steps);
     }
 
-    private static NBTBase resolve(NBTTagCompound root, List<Node> path) {
+    static NBTBase resolve(NBTTagCompound root, List<Node> path) {
         NBTBase value = root;
         for (Node step : path) {
             value = step.at(value);
             if (value == null) return null;
         }
         return value;
+    }
+
+    private static boolean isLeaf(NBTBase tag) {
+        return tag.getId() >= 1 && tag.getId() <= 12 && tag.getId() != 9 && tag.getId() != 10;
+    }
+
+    static boolean scalar(NBTBase tag) { return tag instanceof NBTPrimitive || tag instanceof NBTTagString; }
+
+    static boolean finiteNumber(NBTBase tag) {
+        return tag instanceof NBTPrimitive n && Double.isFinite(n.getDouble());
+    }
+
+    static NBTBase scalarValue(NBTBase type, String input) {
+        String numeric = input.strip();
+        if (type instanceof NBTTagString) return new NBTTagString(input);
+        if (!numeric.matches("[+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?"))
+            throw new IllegalArgumentException("Invalid number");
+        NBTBase tag = switch (type.getId()) {
+            case 1 -> new NBTTagByte(Byte.parseByte(numeric));
+            case 2 -> new NBTTagShort(Short.parseShort(numeric));
+            case 3 -> new NBTTagInt(Integer.parseInt(numeric));
+            case 4 -> new NBTTagLong(Long.parseLong(numeric));
+            case 5 -> new NBTTagFloat(Float.parseFloat(numeric));
+            case 6 -> new NBTTagDouble(Double.parseDouble(numeric));
+            default -> throw new IllegalArgumentException("Not a scalar");
+        };
+        if (!finiteNumber(tag)) throw new IllegalArgumentException("Nonfinite number");
+        return tag;
+    }
+
+    static String pathLabel(List<Node> path) {
+        StringBuilder name = new StringBuilder();
+        for (Node step : path) {
+            if (step.key == null) name.append('[').append(step.index).append(']');
+            else {
+                if (!name.isEmpty()) name.append('/');
+                String key = clean(step.key);
+                if (key.isEmpty() || key.chars().anyMatch(c -> "/[]\"".indexOf(c) >= 0)) {
+                    name.append('"').append(key.replace("\"", "\\\"")).append('"');
+                } else name.append(key);
+            }
+        }
+        return name.toString();
+    }
+
+    static String display(NBTBase tag) {
+        return switch (tag.getId()) {
+            case 9, 10 -> NBTBase.getTypeName(tag.getId());
+            default -> {
+                String value = clean(tag.toString());
+                yield value.length() > 180 ? value.substring(0, 179) + "…" : value;
+            }
+        };
+    }
+
+    private static String clean(String value) {
+        return value.replace('\u00a7', '?').replaceAll("\\p{Cntrl}", "?");
     }
 
     boolean matches(NBTTagCompound candidate) {

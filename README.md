@@ -1,4 +1,4 @@
-# Omni Logistics 0.3.0-alpha
+# Omni Logistics 0.3.1-alpha
 
 为《新星工程》目标环境独立实现的设备附着物流。新装夹子直接贴在设备上，一台设备一个夹子，每个夹子有 0–8 九个互不覆盖的频道。未使用其他物流模组的源码、二进制、文档、历史、素材或网络预设。模组 ID `omnilogistics`，本版自有配置网络协议 `omni_relay_v3`，客户端与服务端应使用同一版。
 
@@ -36,5 +36,5 @@ AE 模式要装模块、明确为对应资源启用、设唯一精确规则，�
 ## 历史与构建
 
 - 标签 `v0.1.0-alpha`、`v0.2.0-alpha` 保留。0.2 附着节点按拥有者 + 原频带映射到确定的网络 UUID，并把已配置的资源和暂存映射进 0 号频道；旧独立方块仍有注册与原编辑器，不要求改动保存文件。已有重复附着不自动删除。未经实机迁移验证，先备份，不向正式存档试装。
-- 在项目根用 GraalVM 25 的 javac/jar/javap 和 PowerShell 7 执行 `pwsh -NoProfile -File .\build.ps1`，产物为 `build/libs/omnilogistics-0.3.0-alpha.jar`；`verify.ps1` 核查包内类/资源/译文。不捆绑依赖或嵌套 JAR，使用锁定哈希的本机 Cleanroom / SRG / HEI / AE2S / Mekanism 依赖。
+- 在项目根用 GraalVM 25 的 javac/jar/javap 和 PowerShell 7 执行 `pwsh -NoProfile -File .\build.ps1`，产物为 `build/libs/omnilogistics-0.3.1-alpha.jar`；`verify.ps1` 核查包内类/资源/译文。不捆绑依赖或嵌套 JAR，使用锁定哈希的本机 Cleanroom / SRG / HEI / AE2S / Mekanism 依赖。
 - 本次只执行生产编译、重映射和包验证，不增加或运行测试，未启动游戏或修改整合包。实际客户端/专服、HEI 拖放、跨维、存档迁移和外部设备供电仍未进游戏验证。美术沿用本项目原创六张 PNG。
