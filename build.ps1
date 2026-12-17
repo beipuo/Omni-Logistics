@@ -1,8 +1,11 @@
 param(
  [string]$GradleHome = "$HOME\.gradle",
  [string]$AeJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\AppliedEnergistics2-Supergiant-1.2.0.jar',
+ [string]$HeiJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\HadEnoughItems_1.12.2-4.38.1.jar',
+ [string]$MekJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\Mekanism-CE-Unofficial-All-10.0.5.222.jar',
  [string]$CleanroomDev = '',
- [string]$Mappings = ''
+ [string]$Mappings = '',
+ [switch]$RunBaselineTests
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -22,7 +25,7 @@ function runChecked([string]$exe,[string[]]$arguments) {
  & $exe @arguments
  if($LASTEXITCODE) {throw "$exe failed: $LASTEXITCODE"}
 }
-foreach($path in $CleanroomDev,$Mappings,$AeJar) {
+foreach($path in $CleanroomDev,$Mappings,$AeJar,$HeiJar,$MekJar) {
  if(!(Test-Path -LiteralPath $path -PathType Leaf)) {throw "Missing $path"}
 }
 $tools = artifact net.neoforged AutoRenamingTool 2.0.18 -classifier '-all'
@@ -33,9 +36,13 @@ pin $CleanroomDev '8C125695DA3732E16E94EAD22F991FE517C7C0CBB2C1EEF33DFDB6124F081
 pin $Mappings '3ECD63CDACFDE709D061203C63D4FBE4EB07DF488BABB6E9BBC91CD9F000BFCA'
 pin $AeJar '856B163A469F5985ACBBE8B1EB4B4678009D9FAE8ED1F886484EDAD1DD90F0D0'
 pin $tools '64ECE9706E5B111CEBCB662D4EAB56BA6B9B9B3B4BEE1766382352FE02A6A7F3'
+pin $HeiJar 'F61D5387728ADFB36B07FD8426CE43D9E0F0926C9412F5740B2B0F3DBB587998'
+pin $MekJar '932D06D5A8B557D1A7FA787DCA05A6BB952BEB043398BB3EE5117D7E721D91CA'
 $cp = @(
  $CleanroomDev
  $AeJar
+ $HeiJar
+ $MekJar
  artifact com.google.guava guava 33.6.0-jre
  artifact com.google.code.gson gson 2.14.0
  artifact org.apache.commons commons-lang3 3.20.0
@@ -50,13 +57,13 @@ $cp = @(
 $work = "build\local-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $classes = "$work\classes"
 $tests = "$work\tests"
-$release = 'build\libs\omnilogistics-0.1.0-alpha.jar'
+$release = 'build\libs\omnilogistics-0.2.0-alpha.jar'
 New-Item -Type Directory -Force $classes,$tests,'build\libs' | Out-Null
 $src = @(Get-ChildItem src\main\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
 $opts = @('-proc:none','-encoding','UTF-8','--release','21','-classpath',($cp -join ';'),'-d',$classes)
 runChecked javac ($opts + $src)
 $spec = @(Get-ChildItem src\test\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
-if($spec.Count) {
+if($RunBaselineTests -and $spec.Count) {
  $cfg = Join-Path $pwd "$work\log4j2.xml"
  [IO.File]::WriteAllText($cfg,'<Configuration><Appenders><Console name="Stdout"><PatternLayout pattern="%p %m%n"/></Console></Appenders><Loggers><Root level="warn"><AppenderRef ref="Stdout"/></Root></Loggers></Configuration>')
  $testcp = ($cp + $classes + $tests) -join ';'

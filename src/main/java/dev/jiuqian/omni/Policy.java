@@ -16,4 +16,12 @@ final class Policy {
     }
 
     static int cap(int chips) { return 4 << Math.max(0, Math.min(4, chips)); }
+    static int rate(int medium, int chips) { return medium == 0 ? cap(chips) : bulkCap(medium,chips); }
+    static int bulkCap(int medium, int chips) {
+        int base = medium == 2 ? 1000 : 250;
+        return base << Math.max(0,Math.min(4,chips));
+    }
+    static boolean validResource(String name) {
+        return name != null && name.length() <= 96 && name.matches("[a-zA-Z0-9_.:/-]+");
+    }
 }

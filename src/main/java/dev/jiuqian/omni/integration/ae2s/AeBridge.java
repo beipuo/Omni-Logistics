@@ -1,15 +1,9 @@
 package dev.jiuqian.omni.integration.ae2s;
 
-import ae2.api.networking.GridHelper;
-import ae2.api.networking.IGrid;
-import ae2.api.networking.IGridNode;
-import ae2.api.networking.security.IActionSource;
 import ae2.api.stacks.AEItemKey;
-import ae2.api.storage.StorageHelper;
 import net.minecraft.item.ItemStack;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
-import net.minecraft.world.WorldServer;
 import net.minecraftforge.items.IItemHandler;
 
 import java.util.UUID;
@@ -19,49 +13,32 @@ import java.util.UUID;
  * never expose this as a public capability or retain it across ticks.
  */
 public final class AeBridge implements IItemHandler {
-    private final TileEntity tile;
-    private final EnumFacing face;
-    private final UUID owner;
-    private final IGridNode node;
-    private final IGrid grid;
-    private final IActionSource source;
+    private final AeNetwork network;
     private final AEItemKey key;
 
-    private AeBridge(TileEntity tile, EnumFacing face, UUID owner, IGridNode node, AEItemKey key) {
-        this.tile = tile;
-        this.face = face;
-        this.owner = owner;
-        this.node = node;
-        this.grid = node.grid();
-        this.source = IActionSource.ofMachine(() -> node);
+    private AeBridge(AeNetwork network, AEItemKey key) {
+        this.network = network;
         this.key = key;
     }
 
     /** Only call in explicit AE mode when mod id ae2 is present. Null means denied. */
     public static IItemHandler open(TileEntity tile, EnumFacing face, UUID owner, ItemStack sample) {
         if (sample == null || sample.isEmpty()) return null;
-        IGridNode node = accessible(tile, face, owner);
-        if (node == null) return null;
+        AeNetwork network = AeNetwork.open(tile, face, owner);
+        if (network == null) return null;
         AEItemKey key = AEItemKey.of(sample.copy());
         if (key == null || !exact(key, sample)) return null;
-        return new AeBridge(tile, face, owner, node, key);
+        return new AeBridge(network, key);
+    }
+
+    /** Read-only answer for placement checks; does not expose inventory or create a node. */
+    public static boolean hasAccess(TileEntity tile, EnumFacing face, UUID owner) {
+        return AeNetwork.open(tile, face, owner) != null;
     }
 
     /** Different cables may be faces of the same underlying inventory. */
     public static boolean sameGrid(IItemHandler first, IItemHandler second) {
-        return first instanceof AeBridge a && second instanceof AeBridge b && a.grid == b.grid;
-    }
-
-    private static IGridNode accessible(TileEntity tile, EnumFacing face, UUID owner) {
-        if (tile == null || face == null || owner == null || tile.isInvalid()
-                || !(tile.getWorld() instanceof WorldServer)) return null;
-        WorldServer world = (WorldServer) tile.getWorld();
-        if (!world.isCallingFromMinecraftThread() || !world.isBlockLoaded(tile.getPos())
-                || world.getTileEntity(tile.getPos()) != tile) return null;
-        IGridNode node = GridHelper.getExposedNode(world, tile.getPos(), face);
-        if (node == null || node.getLevel() != world || !node.isActive()
-                || !AeTransfer.sameOwner(owner, node.getOwningPlayerProfileId())) return null;
-        return node;
+        return first instanceof AeBridge a && second instanceof AeBridge b && a.network.storageIdentity() == b.network.storageIdentity();
     }
 
     private static boolean exact(AEItemKey key, ItemStack candidate) {
@@ -73,15 +50,7 @@ public final class AeBridge implements IItemHandler {
     }
 
     private int move(int requested, boolean insert, boolean simulate) {
-        return AeTransfer.run(Math.min(requested, key.getMaxStackSize()), simulate, (count, mode) -> {
-            // A simulated result does not reserve either storage or power.
-            if (accessible(tile, face, owner) != node || node.grid() != grid) return 0;
-            return insert
-                    ? StorageHelper.poweredInsert(grid.getEnergyService(), grid.getStorageService().getInventory(),
-                            key, count, source, mode)
-                    : StorageHelper.poweredExtraction(grid.getEnergyService(), grid.getStorageService().getInventory(),
-                            key, count, source, mode);
-        });
+        return network.transfer(key, Math.min(requested, key.getMaxStackSize()), insert, simulate);
     }
 
     @Override public int getSlots() { return 1; }

@@ -13,16 +13,18 @@ import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
 import net.minecraftforge.fml.common.network.NetworkRegistry;
 import net.minecraftforge.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import net.minecraftforge.fml.common.registry.GameRegistry;
+import net.minecraftforge.fml.common.registry.EntityEntry;
+import net.minecraftforge.fml.common.registry.EntityEntryBuilder;
 import net.minecraftforge.fml.relauncher.Side;
 import org.apache.logging.log4j.Logger;
 
-@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.1.0-alpha",
+@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.2.0-alpha",
      acceptedMinecraftVersions = "[1.12.2]", dependencies = "required-after:forge@[14.23.5.2864,);after:ae2")
 @Mod.EventBusSubscriber(modid = Omni.ID)
 public final class Omni {
     public static final String ID = "omnilogistics";
     static Block relay;
-    static Item shell, wrench, accelerator;
+    static Item shell, wrench, accelerator, clip;
     static SimpleNetworkWrapper wire;
     static Logger log;
 
@@ -30,7 +32,7 @@ public final class Omni {
     public void start(FMLPreInitializationEvent event) {
         log = event.getModLog();
         GameRegistry.registerTileEntity(Relay.class, id("relay"));
-        wire = NetworkRegistry.INSTANCE.newSimpleChannel("omni_relay_v1");
+        wire = NetworkRegistry.INSTANCE.newSimpleChannel("omni_relay_v2");
         wire.registerMessage(Edit.Show.class, Edit.Snapshot.class, 0, Side.CLIENT);
         wire.registerMessage(Edit.Apply.class, Edit.Request.class, 1, Side.SERVER);
     }
@@ -43,7 +45,7 @@ public final class Omni {
     @SubscribeEvent
     public static void blocks(RegistryEvent.Register<Block> event) {
         relay = new RelayBlock().setRegistryName(id("relay"))
-                .setTranslationKey(ID + ".relay").setCreativeTab(CreativeTabs.REDSTONE);
+                .setTranslationKey(ID + ".relay");
         event.getRegistry().register(relay);
     }
 
@@ -52,7 +54,15 @@ public final class Omni {
         shell = new ItemBlock(relay).setRegistryName(id("relay"));
         wrench = accessory("wrench").setMaxStackSize(1);
         accelerator = accessory("accelerator");
-        event.getRegistry().registerAll(shell, wrench, accelerator);
+        clip = new ClipItem().setRegistryName(id("clip")).setTranslationKey(ID + ".clip")
+                .setCreativeTab(CreativeTabs.REDSTONE);
+        event.getRegistry().registerAll(shell, wrench, accelerator, clip);
+    }
+
+    @SubscribeEvent
+    public static void entities(RegistryEvent.Register<EntityEntry> event) {
+        event.getRegistry().register(EntityEntryBuilder.<Clip>create().entity(Clip.class)
+                .id(id("clip"), 0).name(ID + ".clip").tracker(64, 20, false).build());
     }
 
     private static Item accessory(String key) {

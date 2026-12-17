@@ -1,15 +1,19 @@
 package dev.jiuqian.omni;
 
 import net.minecraft.item.ItemStack;
+import net.minecraft.tileentity.TileEntity;
 import net.minecraftforge.items.IItemHandler;
 
 /** At most eight input probes and eight output probes. Commit to one slot only. */
 final class ItemPort implements Dispatch.Port<ItemStack> {
     private final Relay from, to;
     private final IItemHandler src, dst;
+    private final TileEntity sourceTile, destTile;
     private int input, output;
 
-    ItemPort(Relay from, Relay to, IItemHandler src, IItemHandler dst) {
+    ItemPort(Relay from, Relay to, TileEntity sourceTile, TileEntity destTile, IItemHandler src, IItemHandler dst) {
+        this.sourceTile = sourceTile;
+        this.destTile = destTile;
         this.from = from;
         this.to = to;
         this.src = src;
@@ -24,8 +28,7 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
     }
 
     private boolean allowed(ItemStack item) {
-        return !item.isEmpty() && (from.sample.isEmpty() || matches(from.sample, item))
-                && (to.sample.isEmpty() || matches(to.sample, item));
+        return !item.isEmpty() && from.filter.matches(item) && to.filter.matches(item);
     }
 
     @Override public ItemStack peek(int limit) {
@@ -51,12 +54,13 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
     }
 
     @Override public ItemStack take(int limit) {
-        if (!from.live() || !to.live()) return ItemStack.EMPTY;
+        if (!from.live() || !to.live() || from.targetTile() != sourceTile || to.targetTile() != destTile)
+            return ItemStack.EMPTY;
         return src.extractItem(input, limit, false);
     }
 
     @Override public ItemStack send(ItemStack item) {
-        if (!from.live() || !to.live() || !allowed(item)) return item;
+        if (!from.live() || !to.live() || to.targetTile() != destTile || !allowed(item)) return item;
         ItemStack rest = dst.insertItem(output, item.copy(), false);
         if (!rest.isEmpty() && (!matches(item, rest) || count(rest) > count(item)))
             throw new IllegalStateException("Invalid item remainder");

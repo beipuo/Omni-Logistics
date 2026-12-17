@@ -1,4 +1,4 @@
-param([string]$Jar = 'build\libs\omnilogistics-0.1.0-alpha.jar')
+param([string]$Jar = 'build\libs\omnilogistics-0.2.0-alpha.jar')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.Drawing
@@ -11,7 +11,7 @@ try {
  foreach ($q in $classes) {
   if ($q.Name -match '(Test|Probe)') {throw "Test in production jar: $($q.Name)"}
  }
- foreach ($required in 'Omni','Panel','RelayBlock','ItemPort','Relay','Dispatch','Edit','Policy','integration/ae2s/AeBridge') {
+ foreach ($required in 'Omni','Panel','RelayBlock','ItemPort','Relay','Clip','ClipItem','ClipRender','BulkPort','Dispatch','Edit','Policy','FilterPolicy','GhostReceiver','HeiGhostPlugin','integration/ae2s/AeBridge','integration/ports/ResourcePort') {
   if (!$z.GetEntry("dev/jiuqian/omni/$required.class")) {throw "Missing class $required"}
  }
  $root = (Resolve-Path 'src/main/resources').Path
