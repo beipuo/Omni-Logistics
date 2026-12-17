@@ -43,6 +43,9 @@ public final class MatrixEdit {
         v.lock = m.lanes[s.lane].busy();
         v.allLock = m.hasUnsettled();
         v.config = GhostData.encode(Matrix.config(m.lanes[v.lane]));
+        Clipboard clip=copied.get(p.getUniqueID());
+        if(clip!=null&&Objects.equals(clip.network,m.net))
+            v.clipFilter=GhostData.encode(clip.configs[v.lane].getCompoundTag("Filter"));
         NetworkBook book = NetworkBook.get(p.getServerWorld());
         if (book != null) {
             v.choices = book.visible(p.getUniqueID()).stream().limit(128)
@@ -56,7 +59,7 @@ public final class MatrixEdit {
         Omni.wire.sendTo(v,p);
     }
 
-    private record Choice(UUID id,String label) {}
+    record Choice(UUID id,String label) {}
     static String name(View v) { return name(v,v.net); }
     static String name(View v,UUID id) {
         if (NONE.equals(id)) return "—";
@@ -82,13 +85,15 @@ public final class MatrixEdit {
         String label = "",laneName = "";
         boolean dim,nativeModule,eternal,lock,allLock;
         byte[] config = new byte[0];
+        boolean scan;
+        byte[] clipFilter=new byte[0];
         List<Choice> choices = List.of();
         @Override public void toBytes(ByteBuf b) {
             b.writeLong(ticket).writeByte(lane).writeByte(chips).writeBoolean(dim)
                     .writeBoolean(nativeModule).writeBoolean(eternal).writeBoolean(lock).writeBoolean(allLock);
             putId(b,net); putId(b,bridge); b.writeByte(bridgeLane); Edit.put(b,label,32); Edit.put(b,laneName,24);
             GhostData.write(b,config);
-            b.writeByte(choices.size());
+            b.writeBoolean(scan);GhostData.write(b,clipFilter);b.writeByte(choices.size());
             for (Choice e : choices) {putId(b,e.id); Edit.put(b,e.label,40);}
         }
         @Override public void fromBytes(ByteBuf b) {
@@ -96,6 +101,7 @@ public final class MatrixEdit {
             nativeModule=b.readBoolean(); eternal=b.readBoolean(); lock=b.readBoolean(); allLock=b.readBoolean();
             net=getId(b); bridge=getId(b); bridgeLane=b.readUnsignedByte(); label=Edit.get(b,32); laneName=Edit.get(b,24);
             config=GhostData.read(b);
+            scan=b.readBoolean();clipFilter=GhostData.read(b);
             int count=b.readUnsignedByte();
             if (count > 128 || bridgeLane >= Matrix.LANES || lane >= Matrix.LANES || chips > 4) throw new IllegalArgumentException("Invalid view");
             List<Choice> decoded=new ArrayList<>();
@@ -148,6 +154,7 @@ public final class MatrixEdit {
         Matrix.Lane lane = m.lanes[s.lane];
         NetworkBook book = NetworkBook.get(p.getServerWorld());
         if (book == null) return false;
+        if(c.op==9)return scan(p,s,c.arg,c.label,c.config);
         boolean ok = switch (c.op) {
             case 0 -> settings(p,m,lane,c,book);
             case 1 -> {
@@ -189,9 +196,10 @@ public final class MatrixEdit {
         return true;
     }
 
-    private static boolean eligible(Matrix m,NBTTagCompound n,RouteFilter bank) {
+    static boolean eligible(Matrix m,NBTTagCompound n,RouteFilter bank) {
         if (!Matrix.validConfig(n)) return false;
         int nativeBits=n.getInteger("Native");
+        if(!RecipeSpec.read(n.getCompoundTag("Recipe")).empty() && !n.getBoolean("Send"))return false;
         if (n.getBoolean("Across") && !m.dimModule && !m.legacyDim) return false;
         if ((nativeBits & 1) != 0 && bank.exactSample().isEmpty()) return false;
         if ((nativeBits & 2) != 0 && bank.aeFluidName().isEmpty()) return false;
@@ -226,6 +234,58 @@ public final class MatrixEdit {
             target.apply();
         }
         return true;
+    }
+
+    private static boolean scan(EntityPlayerMP p,Session s,int face,String text,byte[] raw){
+        if(face<0||face>5||raw.length!=0||!text.matches("[0-9]{1,3}"))return false;
+        int page=Integer.parseInt(text);
+        if(page>264)return false;
+        var world=s.node.clip.world;
+        var pos=s.node.clip.host();
+        if(!s.node.clip.hasHost()||!world.isBlockModifiable(p,pos))return false;
+        var tile=world.getTileEntity(pos);
+        if(tile==null||tile.isInvalid())return false;
+        var access=net.minecraft.util.EnumFacing.byIndex(face);
+        if(!p.canPlayerEdit(pos,access,p.getHeldItemMainhand()))return false;
+        var itemCap=net.minecraftforge.items.CapabilityItemHandler.ITEM_HANDLER_CAPABILITY;
+        var liquidCap=net.minecraftforge.fluids.capability.CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY;
+        var inventory=itemCap==null?null:tile.getCapability(itemCap,access);
+        var tanks=liquidCap==null?null:tile.getCapability(liquidCap,access);
+        var props=tanks==null?null:tanks.getTankProperties();
+        int rawSlots=inventory==null?0:Math.max(0,inventory.getSlots());
+        int rawTanks=props==null?0:props.length;
+        int slots=Math.min(2048,rawSlots),fluids=Math.min(64,rawTanks);
+        NBTTagCompound out=new NBTTagCompound();
+        out.setInteger("Face",face);out.setInteger("Page",page);
+        out.setBoolean("More",page*8+8<slots+fluids);
+        boolean trimmed=rawSlots>slots||rawTanks>fluids;
+        int found=0;
+        for(int i=0;i<8&&page*8+i<slots+fluids;i++){
+            int row=page*8+i;
+            String key="R"+i;
+            try{
+                NBTTagCompound ghost;
+                if(row<slots){
+                    ItemStack stack=inventory.getStackInSlot(row);
+                    if(stack==null||stack.isEmpty())continue;
+                    ghost=RouteFilter.itemGhost(stack);
+                }else{
+                    var tank=props[row-slots];
+                    var value=tank==null?null:tank.getContents();
+                    if(value==null||value.amount<=0)continue;
+                    ghost=RouteFilter.fluidGhost(value);
+                }
+                out.setTag(key,ghost);
+                GhostNbt.checkBank(out);
+                found++;
+            }catch(RuntimeException badSample){
+                out.removeTag(key);trimmed=true;
+            }
+        }
+        out.setBoolean("Trimmed",trimmed);out.setBoolean("Empty",found==0);
+        View view=new View();view.ticket=s.ticket;view.lane=s.lane;view.scan=true;
+        view.config=GhostData.encode(out);
+        Omni.wire.sendTo(view,p);return true;
     }
 
     private static boolean module(EntityPlayerMP p,Matrix m,int arg) {

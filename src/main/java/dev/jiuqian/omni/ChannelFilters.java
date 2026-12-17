@@ -23,18 +23,28 @@ public final class ChannelFilters extends GuiScreen {
     private final GuiScreen parent;
     private final Consumer<NBTTagCompound> submit;
     private final NBTTagCompound draft;
+    private final long ticket;
+    private final int deviceFace;
+    private final java.util.function.BiConsumer<Integer,Integer> scanRequest;
+    private final Consumer<NBTTagCompound> recipeDraft;
+    private NBTTagCompound pickedRecipe;
     private final int[] kinds = new int[RouteFilter.SIZE];
     private final ItemStack[] icons = new ItemStack[RouteFilter.SIZE];
     private final String[] labels = new String[RouteFilter.SIZE];
     private int x, y, selected;
     private GuiTextField resource, paths;
-    private GuiButton type, mode, deny, any, hand, clear, save, bankMode, choose, inventory;
+    private GuiButton type, mode, deny, any, hand, clear, save, bankMode, choose, inventory, scan, target;
     private NBTTagCompound valid;
     private String error = "";
 
-    public ChannelFilters(GuiScreen parent, NBTTagCompound initial, Consumer<NBTTagCompound> submit) {
+    public ChannelFilters(GuiScreen parent, NBTTagCompound initial, Consumer<NBTTagCompound> submit, long ticket,
+                          int face, java.util.function.BiConsumer<Integer,Integer> scanRequest, Consumer<NBTTagCompound> recipeDraft) {
         this.parent = parent;
         this.submit = submit;
+        this.ticket=ticket;
+        this.deviceFace=face;
+        this.scanRequest=scanRequest;
+        this.recipeDraft=recipeDraft;
         draft = initial.copy();
         for (int i = 0; i < RouteFilter.SIZE; ++i) {
             kinds[i] = entry(i).getByte("K");
@@ -76,7 +86,14 @@ public final class ChannelFilters extends GuiScreen {
     void acceptGhost(int slot, Object ingredient) {
         try {
             NBTTagCompound newGhost;
-            if (ingredient instanceof ItemStack stack) newGhost = RouteFilter.itemGhost(stack);
+            if (ingredient instanceof ItemStack stack) {
+                NBTTagCompound card=RecipeCardItem.ghostRecipe(stack);
+                if(card!=null&&!card.isEmpty()){
+                    pickedRecipe=card;error="";
+                    refresh();return;
+                }
+                newGhost=RouteFilter.itemGhost(stack);
+            }
             else if (ingredient instanceof FluidStack fluid) newGhost = RouteFilter.fluidGhost(fluid);
             else return;
             NBTTagCompound prior = entry(slot);
@@ -115,6 +132,8 @@ public final class ChannelFilters extends GuiScreen {
         resource.setMaxStringLength(96);
         paths = new GuiTextField(21, fontRenderer, x + 13, y + 133, 114, 16);
         choose = button(9, 132, 140, 116);
+        scan = button(11,153,12,116);
+        target = button(12,153,140,116);
         paths.setMaxStringLength(FilterPolicy.MAX_SELECTION);
         revalidate();
         select(selected);
@@ -159,6 +178,10 @@ public final class ChannelFilters extends GuiScreen {
         if (!resource.getVisible()) resource.setFocused(false);
         if (!paths.getVisible()) paths.setFocused(false);
         bankMode.displayString = tr(draft.getBoolean("All") ? "bank_all" : "bank_any");
+        scan.displayString=I18n.format("omni.ext.machine_scan");
+        scan.enabled=scanRequest!=null;
+        target.displayString=I18n.format("omni.ext.delivery")+(chosen.hasKey("T")?" *":"");
+        target.enabled=present&&!chosen.getBoolean("D");
         save.enabled = valid != null;
     }
 
@@ -214,6 +237,7 @@ public final class ChannelFilters extends GuiScreen {
             }
             case 2 -> {
                 chosen.setBoolean("D", !chosen.getBoolean("D"));
+                if(chosen.getBoolean("D"))chosen.removeTag("T");
                 write(selected, chosen);
             }
             case 3 -> {
@@ -235,6 +259,7 @@ public final class ChannelFilters extends GuiScreen {
             case 7 -> {
                 if (valid == null) return;
                 submit.accept(valid.copy());
+                if(pickedRecipe!=null)recipeDraft.accept(pickedRecipe.copy());
                 mc.displayGuiScreen(parent);
             }
             case 8 -> {draft.setBoolean("All", !draft.getBoolean("All")); revalidate();}
@@ -249,6 +274,22 @@ public final class ChannelFilters extends GuiScreen {
             case 10 -> {
                 int slot = selected;
                 mc.displayGuiScreen(new FilterInventory(this, sample -> acceptGhost(slot, sample)));
+            }
+            case 11 -> {
+                int slot=selected;
+                mc.displayGuiScreen(new FilterScan(this,ticket,deviceFace,scanRequest,ghost->{
+                    if(entry(slot).getBoolean("D"))ghost.setBoolean("D",true);
+                    kinds[slot]=ghost.getByte("K");
+                    write(slot,ghost);
+                    select(slot);
+                }));
+            }
+            case 12 -> {
+                int slot=selected;
+                mc.displayGuiScreen(new RuleTargetPanel(this,kinds[slot],chosen,t->{
+                    if(t.isEmpty())chosen.removeTag("T");else chosen.setTag("T",t);
+                    write(slot,chosen);
+                }));
             }
             default -> {}
         }
@@ -287,8 +328,7 @@ public final class ChannelFilters extends GuiScreen {
                     x + 13, y + 136, 0xffb9e2db);
         }
         String help = help();
-        drawString(fontRenderer, fontRenderer.trimStringToWidth(help, 242), x + 12, y + 155, 0xffafc1cd);
-        String footer = error.isEmpty() ? tr("scope") : error;
+        String footer = !error.isEmpty()?error:pickedRecipe!=null?I18n.format("omni.ext.card_selected"):help;
         drawString(fontRenderer, fontRenderer.trimStringToWidth(footer, 242), x + 12, y + 168,
                 error.isEmpty() ? 0xffafc1cd : 0xffffa48c);
         super.drawScreen(mx, my, partial);
@@ -332,6 +372,8 @@ public final class ChannelFilters extends GuiScreen {
         if (mouse == 0) {
             for (int slot = 0; slot < RouteFilter.SIZE; ++slot) if (ghostArea(slot).contains(mx, my)) {
                 select(slot);
+                if(isCtrlKeyDown()&&choose.enabled&&choose.visible)actionPerformed(choose);
+                else if(isCtrlKeyDown()&&target.enabled)actionPerformed(target);
                 return;
             }
         }

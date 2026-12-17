@@ -20,12 +20,14 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 public final class HeiGhostPlugin implements IModPlugin, IGhostIngredientHandler<ChannelFilters> {
     @Override public void register(IModRegistry registry) {
         // HEI needs the occupied screen bounds for plain GuiScreen as well as the targets.
-        registry.addGuiScreenHandler(ChannelFilters.class, p -> new Bounds(p.panelArea(), p.width, p.height));
+        registry.addGuiScreenHandler(ChannelFilters.class, p -> new Bounds(ChannelFilters.class, p.panelArea(), p.width, p.height));
         registry.addGhostIngredientHandler(ChannelFilters.class, this);
+        registry.addGuiScreenHandler(RecipeEditor.class, p -> new Bounds(RecipeEditor.class, p.panelArea(), p.width, p.height));
+        registry.addGhostIngredientHandler(RecipeEditor.class, new RecipeGhost());
     }
 
-    private record Bounds(Rectangle area, int width, int height) implements IGuiProperties {
-        @Override public Class<? extends GuiScreen> getGuiClass() { return ChannelFilters.class; }
+    private record Bounds(Class<? extends GuiScreen> type, Rectangle area, int width, int height) implements IGuiProperties {
+        @Override public Class<? extends GuiScreen> getGuiClass() { return type; }
         @Override public int getGuiLeft() { return area.x; }
         @Override public int getGuiTop() { return area.y; }
         @Override public int getGuiXSize() { return area.width; }
@@ -57,4 +59,24 @@ public final class HeiGhostPlugin implements IModPlugin, IGhostIngredientHandler
     }
 
     @Override public void onComplete() {}
+
+    private static final class RecipeGhost implements IGhostIngredientHandler<RecipeEditor> {
+        @Override public <I> List<Target<I>> getTargets(RecipeEditor editor,I ingredient,boolean start){
+            if(!supported(ingredient))return List.of();
+            List<Target<I>> targets=new ArrayList<>(RecipeEditor.SIZE);
+            for(int i=0;i<RecipeEditor.SIZE;i++){
+                int slot=i;
+                Rectangle area=editor.ghostArea(slot);
+                targets.add(new Target<I>(){
+                    @Override public Rectangle getArea(){return new Rectangle(area);}
+                    @Override public void accept(I value){
+                        if(supported(value)&&Minecraft.getMinecraft().currentScreen==editor
+                                &&area.equals(editor.ghostArea(slot)))editor.acceptGhost(slot,value);
+                    }
+                });
+            }
+            return List.copyOf(targets);
+        }
+        @Override public void onComplete(){}
+    }
 }

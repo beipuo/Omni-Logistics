@@ -16,12 +16,18 @@ public final class MatrixPanel extends GuiScreen {
     private NBTTagCompound data;
     private int x,y,page;
     private String label, proposedName="";
-    private GuiTextField field,delay,rate,batch,priority;
+    private GuiTextField field,delay,priority;
+    private GuiTextField[] quotas,minimums;
     private String warning="";
 
     static void open(MatrixEdit.View view) {
         Minecraft mc=Minecraft.getMinecraft();
-        mc.addScheduledTask(() -> { if (mc.player != null) mc.displayGuiScreen(new MatrixPanel(view)); });
+        mc.addScheduledTask(() -> {
+            if (mc.player==null)return;
+            if(view.scan){
+                if(mc.currentScreen instanceof FilterScan scan)scan.receive(view.ticket,GhostData.decode(view.config));
+            }else mc.displayGuiScreen(new MatrixPanel(view));
+        });
     }
 
     private MatrixPanel(MatrixEdit.View view) {
@@ -51,10 +57,11 @@ public final class MatrixPanel extends GuiScreen {
     }
 
     private void drawControls() {
-        field=delay=rate=batch=priority=null;
+        field=delay=priority=null;
+        quotas=minimums=null;
         boolean active=!model.lock;
         add(51,12,165,50,tr("close"),true);
-        add(52,164,165,48,tr("save"),active && page < 2);
+        add(52,164,165,48,tr("save"),active && (page < 2 || page==6));
         if (page==0) {
             for(int i=0;i<9;i++) add(100+i,12+i*22,25,21,i==model.lane ? "["+i+"]" : ""+i,i!=model.lane);
             add(0,12,46,152,MatrixEdit.name(model),!model.allLock);
@@ -73,9 +80,9 @@ public final class MatrixPanel extends GuiScreen {
             add(30,12,27,98,tr("d"+data.getInteger("Mode")),active);
             add(31,114,27,98,tr("r"+data.getInteger("Signal")),active);
             delay=text(41,117,53,95,4,""+data.getInteger("Delay"));
-            rate=text(42,117,73,95,5,""+data.getInteger("Amount"));
-            batch=text(43,117,93,95,5,""+data.getInteger("Batch"));
             priority=text(44,117,113,95,3,""+data.getInteger("Priority"));
+            add(34,12,78,98,I18n.format("omni.ext.resource_quota"),active);
+            add(35,114,78,98,I18n.format("omni.ext.recipe")+(data.getCompoundTag("Recipe").isEmpty()?"":" *"),active);
             add(32,12,137,98,"AE Item "+((data.getInteger("Native")&1)!=0?"+":"−"),
                     active && model.nativeModule && (data.getInteger("Media")&1)!=0);
             add(33,114,137,98,"AE Fluid "+((data.getInteger("Native")&2)!=0?"+":"−"),
@@ -99,6 +106,12 @@ public final class MatrixPanel extends GuiScreen {
             add(81,12,64,200,tr("target_lane",model.bridgeLane),!model.lock);
             add(82,12,86,98,tr("bridge_apply"),!model.lock && model.bridge.getMostSignificantBits()!=0);
             add(83,114,86,98,tr("bridge_clear"),!model.lock);
+        } else if(page==6) {
+            quotas=new GuiTextField[4];minimums=new GuiTextField[4];
+            for(int i=0;i<4;i++){
+                quotas[i]=text(200+i,78,45+i*24,61,5,Integer.toString(kindValue("Amount",i)));
+                minimums[i]=text(210+i,149,45+i*24,61,5,Integer.toString(kindValue("Batch",i)));
+            }
         } else {
             field=text(31,13,52,198,40,proposedName);
             add(78,12,78,200,tr("create"),!model.allLock);
@@ -110,14 +123,29 @@ public final class MatrixPanel extends GuiScreen {
         if(page==4 && field!=null) proposedName=field.getText();
         if(page==1) {
             try {
-                int d=Integer.parseInt(delay.getText()),a=Integer.parseInt(rate.getText()),
-                    b=Integer.parseInt(batch.getText()),p=Integer.parseInt(priority.getText());
-                if(d<1||d>1200||a<0||a>16000||b<0||b>16000||p<-32||p>32) return false;
-                data.setInteger("Delay",d); data.setInteger("Amount",a);
-                data.setInteger("Batch",b); data.setInteger("Priority",p);
+                int d=Integer.parseInt(delay.getText()),p=Integer.parseInt(priority.getText());
+                if(d<1||d>1200||p<-32||p>32) return false;
+                data.setInteger("Delay",d);data.setInteger("Priority",p);
             } catch(NumberFormatException e) {return false;}
         }
+        if(page==6){
+            int[] amount=new int[4],batch=new int[4];
+            try{
+                for(int i=0;i<4;i++){
+                    amount[i]=Integer.parseInt(quotas[i].getText());batch[i]=Integer.parseInt(minimums[i].getText());
+                    if(amount[i]<0||amount[i]>16000||batch[i]<0||batch[i]>16000
+                            ||amount[i]>0&&batch[i]>amount[i])return false;
+                }
+            }catch(NumberFormatException invalid){return false;}
+            for(int i=0;i<4;i++){
+                data.setInteger("Amount"+i,amount[i]);data.setInteger("Batch"+i,batch[i]);
+            }
+        }
         return true;
+    }
+
+    private int kindValue(String key,int kind){
+        return data.hasKey(key+kind,3)?data.getInteger(key+kind):data.getInteger(key);
     }
 
     private void request(int op,int arg,String text) {
@@ -146,12 +174,19 @@ public final class MatrixPanel extends GuiScreen {
             data.setInteger("Media",mask);
             data.setInteger("Native",data.getInteger("Native")&mask);
         } else switch(id) {
-            case 0 -> MatrixEdit.next(model);
+            case 0 -> {
+                mc.displayGuiScreen(new NetworkPicker(this,model.choices,model.net,true,chosen->model.net=chosen));return;
+            }
             case 1 -> flip("On");
             case 2 -> flip("Send");
             case 3 -> data.setInteger("Face",(data.getInteger("Face")+1)%6);
             case 4 -> flip("Across");
-            case 20 -> {mc.displayGuiScreen(new ChannelFilters(this,data.getCompoundTag("Filter"),draft -> data.setTag("Filter",draft)));return;}
+            case 20 -> {
+                mc.displayGuiScreen(new ChannelFilters(this,data.getCompoundTag("Filter"),
+                        draft->data.setTag("Filter",draft),model.ticket,data.getInteger("Face"),
+                        (face,offset)->request(9,face,Integer.toString(offset)),this::setRecipe));
+                return;
+            }
             case 21 -> page=1;
             case 22 -> page=2;
             case 23 -> page=3;
@@ -159,6 +194,11 @@ public final class MatrixPanel extends GuiScreen {
             case 31 -> data.setInteger("Signal",(data.getInteger("Signal")+1)%3);
             case 32 -> data.setInteger("Native",data.getInteger("Native")^1);
             case 33 -> data.setInteger("Native",data.getInteger("Native")^2);
+            case 34 -> page=6;
+            case 35 -> {
+                mc.displayGuiScreen(new RecipeEditor(this,data.getCompoundTag("Recipe"),this::setRecipe,null,true));
+                return;
+            }
             case 51 -> page=0;
             case 52 -> {
                 try {request(0,0,label);} catch(RuntimeException oversized) {warning="too_large";}
@@ -171,7 +211,9 @@ public final class MatrixPanel extends GuiScreen {
             case 77 -> {request(6,0,"");return;}
             case 78 -> {request(2,0,proposedName);return;}
             case 79 -> page=5;
-            case 80 -> model.bridge=MatrixEdit.next(model,model.bridge);
+            case 80 -> {
+                mc.displayGuiScreen(new NetworkPicker(this,model.choices,model.bridge,false,chosen->model.bridge=chosen));return;
+            }
             case 81 -> model.bridgeLane=(model.bridgeLane+1)%9;
             case 82 -> {request(7,model.bridgeLane,"");return;}
             case 83 -> {request(8,0,"");return;}
@@ -179,9 +221,21 @@ public final class MatrixPanel extends GuiScreen {
         redraw();
     }
 
+    private void setRecipe(NBTTagCompound recipe){
+        data.setTag("Recipe",recipe);
+        int mask=data.getInteger("Media");
+        var needs=recipe.getTagList("Needs",10);
+        for(int i=0;i<needs.tagCount();i++)mask|=1<<needs.getCompoundTagAt(i).getInteger("Kind");
+        data.setInteger("Media",mask);
+    }
+
     private List<GuiTextField> fields() {
         if(field!=null) return List.of(field);
-        if(delay!=null) return List.of(delay,rate,batch,priority);
+        if(delay!=null) return List.of(delay,priority);
+        if(quotas!=null){
+            List<GuiTextField> fields=new ArrayList<>(List.of(quotas));
+            fields.addAll(List.of(minimums));return fields;
+        }
         return List.of();
     }
 
@@ -192,15 +246,42 @@ public final class MatrixPanel extends GuiScreen {
         drawTexturedModalRect(x,y,0,0,224,196);
         drawString(fontRenderer,tr("header",model.lane,model.laneName),x+12,y+10,0x5fe4dc);
         if(page==1) {
-            String[] keys={"delay","rate","batch","priority"};
-            for(int i=0;i<4;i++) drawString(fontRenderer,tr(keys[i]),x+12,y+56+i*20,0xddedf0);
+            drawString(fontRenderer,tr("delay"),x+12,y+56,0xddedf0);
+            drawString(fontRenderer,tr("priority"),x+12,y+116,0xddedf0);
+        }
+        if(page==6){
+            drawString(fontRenderer,fontRenderer.trimStringToWidth(tr("rate"),66),x+78,y+30,0xddedf0);
+            drawString(fontRenderer,fontRenderer.trimStringToWidth(tr("batch"),68),x+149,y+30,0xddedf0);
+            for(int i=0;i<4;i++)drawString(fontRenderer,tr("m"+i),x+12,y+50+i*24,0xddedf0);
         }
         if(page==4) drawString(fontRenderer,tr("unique"),x+12,y+34,0xddedf0);
         String status=!warning.isEmpty()?tr(warning):model.lock?tr("locked"):
-                page==0?tr("label"):page==2?tr("chip_inventory"):page==3?tr("copy_scope"):page==5?tr("bridge_scope"):"";
+                page==0?tr("label"):page==2?tr("chip_inventory"):page==3?tr("copy_scope"):page==5?tr("bridge_scope"):page==6?I18n.format("omni.ext.quota_help"):"";
         drawString(fontRenderer,fontRenderer.trimStringToWidth(status,200),x+12,y+153,0xddedf0);
         for(GuiTextField t:fields()) t.drawTextBox();
         super.drawScreen(mx,my,partial);
+        if(page==0&&mx>=x+12&&mx<x+76&&my>=y+109&&my<y+127)drawFilterPreview(data.getCompoundTag("Filter"),mx,my);
+        if(page==3&&mx>=x+12&&mx<x+212&&my>=y+50&&my<y+68&&model.clipFilter.length>0)
+            drawFilterPreview(GhostData.decode(model.clipFilter),mx,my);
+    }
+
+    private void drawFilterPreview(NBTTagCompound bank,int mx,int my){
+        int slots=0;
+        for(int i=0;i<RouteFilter.SIZE;i++)if(bank.hasKey("S"+i,10))slots++;
+        if(slots==0)return;
+        int at=Math.max(3,Math.min(width-115,mx+10)),row=Math.max(3,my-24),rendered=0;
+        drawRect(at-2,row-2,at+slots*18+1,row+19,0xff182934);
+        for(int i=0;i<RouteFilter.SIZE;i++){
+            if(!bank.hasKey("S"+i,10))continue;
+            var ghost=bank.getCompoundTag("S"+i);int xx=at+rendered++*18;
+            if(ghost.getByte("K")==RouteFilter.ITEM){
+                try {
+                    net.minecraft.client.renderer.RenderHelper.enableGUIStandardItemLighting();
+                    itemRender.renderItemAndEffectIntoGUI(RouteFilter.ghostItem(ghost),xx,row);
+                }catch(RuntimeException ignored){}finally{net.minecraft.client.renderer.RenderHelper.disableStandardItemLighting();}
+            }else drawString(fontRenderer,I18n.format("omni.filters.icon"+ghost.getByte("K")),xx+3,row+4,0xffd9edf0);
+            drawString(fontRenderer,ghost.getBoolean("D")?"-":"+",xx+11,row+10,ghost.getBoolean("D")?0xffff9888:0xff83e6d1);
+        }
     }
 
     @Override public void updateScreen() { for(GuiTextField t:fields()) t.updateCursorCounter(); }

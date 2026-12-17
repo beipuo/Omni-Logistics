@@ -12,11 +12,11 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 /** Renders the player's live inventory without opening or mutating a container. */
 @SideOnly(Side.CLIENT)
 final class FilterInventory extends GuiScreen {
-    private final ChannelFilters parent;
+    private final GuiScreen parent;
     private final Consumer<ItemStack> choose;
     private int x, y;
 
-    FilterInventory(ChannelFilters parent, Consumer<ItemStack> choose) {
+    FilterInventory(GuiScreen parent, Consumer<ItemStack> choose) {
         this.parent = parent;
         this.choose = choose;
     }
