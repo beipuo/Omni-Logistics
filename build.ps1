@@ -59,7 +59,7 @@ $cp = @(
 $work = "build\local-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $classes = "$work\classes"
 $tests = "$work\tests"
-$release = 'build\libs\omnilogistics-0.4.0-alpha.jar'
+$release = 'build\libs\omnilogistics-0.4.1-alpha.jar'
 New-Item -Type Directory -Force $classes,$tests,'build\libs' | Out-Null
 $src = @(Get-ChildItem src\main\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
 $opts = @('-proc:none','-encoding','UTF-8','--release','21','-classpath',($cp -join ';'),'-d',$classes)

@@ -15,3 +15,8 @@ Vanilla model parents are referenced by name; they are not bundled.
   Buttons, input and translated text are drawn separately by the client.
 
 Sprites: 16 x 16. Panel: #152331. Signal: #5FE4DC. Copper: #ED8C4A.
+
+* Installed Clip: the renderer builds an open, installation-face-only frame
+  around the visible connected outline. The original 64 × 64 signal-steel
+  material is periodic across both UV axes; steel and teal edge bands are
+  generated in the mesh, not by copying a connected-texture atlas.

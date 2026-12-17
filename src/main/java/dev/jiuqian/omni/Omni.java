@@ -18,8 +18,8 @@ import net.minecraftforge.fml.common.registry.EntityEntryBuilder;
 import net.minecraftforge.fml.relauncher.Side;
 import org.apache.logging.log4j.Logger;
 
-@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.4.0-alpha",
-     acceptedMinecraftVersions = "[1.12.2]", acceptableRemoteVersions = "[0.4.0-alpha]", dependencies = "required-after:forge@[14.23.5.2864,);after:ae2")
+@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.4.1-alpha",
+     acceptedMinecraftVersions = "[1.12.2]", acceptableRemoteVersions = "[0.4.1-alpha]", dependencies = "required-after:forge@[14.23.5.2864,);after:ae2")
 @Mod.EventBusSubscriber(modid = Omni.ID)
 public final class Omni {
     public static final String ID = "omnilogistics";

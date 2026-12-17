@@ -1,4 +1,4 @@
-param([string]$Jar = 'build\libs\omnilogistics-0.4.0-alpha.jar')
+param([string]$Jar = 'build\libs\omnilogistics-0.4.1-alpha.jar')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.Drawing
@@ -11,7 +11,7 @@ try {
  foreach ($q in $classes) {
   if ($q.Name -match '(Test|Probe)') {throw "Test in production jar: $($q.Name)"}
  }
- foreach ($required in 'Omni','Panel','RelayBlock','ItemPort','Relay','Clip','ClipItem','ClipRender','BulkPort','Dispatch','Edit','Policy','FilterPolicy','GhostReceiver','HeiGhostPlugin','Matrix','MatrixPanel','MatrixEdit','NetworkBook','RouteFilter','SelectedNbt','ChannelFilters','FilterConditions','FilterInventory','WrenchItem','ConsoleControl','ConsoleControl$Desk','ConsoleDashboard','BridgeRack','RecipeSpec','RecipeTransfer','RecipeCardItem','FreightStats','integration/ae2s/AeBridge','integration/ports/ResourcePort') {
+ foreach ($required in 'Omni','Panel','RelayBlock','ItemPort','Relay','Clip','ClipItem','ClipRender','ClipFrames','BulkPort','Dispatch','Edit','Policy','FilterPolicy','GhostReceiver','HeiGhostPlugin','Matrix','MatrixPanel','MatrixEdit','NetworkBook','RouteFilter','SelectedNbt','ChannelFilters','FilterConditions','FilterInventory','WrenchItem','ConsoleControl','ConsoleControl$Desk','ConsoleDashboard','BridgeRack','RecipeSpec','RecipeTransfer','RecipeCardItem','FreightStats','integration/ae2s/AeBridge','integration/ports/ResourcePort') {
   if (!$z.GetEntry("dev/jiuqian/omni/$required.class")) {throw "Missing class $required"}
  }
  $root = (Resolve-Path 'src/main/resources').Path
@@ -29,7 +29,7 @@ try {
   if ($source.Extension -eq '.png') {
    $png = [Drawing.Bitmap]::new($source.FullName)
    try {
-    $size = if ($relative.Contains('/gui/')) {256} else {16}
+    $size = if ($relative.Contains('/gui/')) {256} elseif ($relative.EndsWith('/entity/clip_frame.png')) {64} else {16}
     if ($png.Width -ne $size -or $png.Height -ne $size) {throw "Bad dimensions $relative"}
     $images++
    } finally { $png.Dispose() }
@@ -46,7 +46,7 @@ try {
    if ($relative.Contains('/recipes/') -and $obj.result.item -ne "omnilogistics:$($source.BaseName)") {throw "Unexpected recipe output"}
   }
  }
- if ($images -ne 6 -or $entries.Count -ne $resources.Count + $classes.Count + 1) {throw 'Unexpected asset count'}
+ if ($images -ne 7 -or $entries.Count -ne $resources.Count + $classes.Count + 1) {throw 'Unexpected asset count'}
  if (Compare-Object $keys.en_us $keys.zh_cn) {throw 'Language key mismatch'}
  foreach ($lang in $keys.Values) { if ( ($lang | Group-Object | Where-Object Count -gt 1) ) {throw 'Duplicate language key'} }
  Write-Host "Verified: $($classes.Count) Omni classes, $($resources.Count) unchanged resources, $images PNGs, $($keys.en_us.Count) keys per language; no dependency classes or nested JARs."
