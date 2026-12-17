@@ -99,8 +99,9 @@ public final class MatrixPanel extends GuiScreen {
             add(74,12,28,200,tr("copy"),true);
             add(75,12,50,200,tr("paste"),!model.allLock);
             add(76,12,72,200,tr("batchpaste"),!model.allLock && !label.isEmpty());
-            add(77,12,94,200,tr("batchyes"),!model.allLock && !label.isEmpty() && "batch".equals(warning));
+            add(77,12,94,200,tr("batchyes"),!model.allLock && !label.isEmpty() && "batch_confirm".equals(warning));
             add(79,12,116,200,tr("bridge"),!model.lock);
+            add(84,12,136,200,tr("return_confirm".equals(warning)?"return_yes":"return_escrow"),model.recoverable);
         } else if(page==5) {
             add(80,12,42,200,MatrixEdit.name(model,model.bridge),!model.lock);
             add(81,12,64,200,tr("target_lane",model.bridgeLane),!model.lock);
@@ -162,6 +163,7 @@ public final class MatrixPanel extends GuiScreen {
         int id=button.id;
         if (id==51 && page==0) {mc.displayGuiScreen(null);return;}
         if(!keepFields()) {warning="bad_number";return;}
+        boolean confirmReturn="return_confirm".equals(warning);
         warning="";
         if(id>=100) {request(1,id-100,"");return;}
         if(id>=60&&id<=66) {
@@ -207,7 +209,7 @@ public final class MatrixPanel extends GuiScreen {
             case 53 -> page=4;
             case 74 -> {request(4,0,"");return;}
             case 75 -> {request(5,0,"");return;}
-            case 76 -> warning="batch";
+            case 76 -> warning="batch_confirm";
             case 77 -> {request(6,0,"");return;}
             case 78 -> {request(2,0,proposedName);return;}
             case 79 -> page=5;
@@ -217,6 +219,10 @@ public final class MatrixPanel extends GuiScreen {
             case 81 -> model.bridgeLane=(model.bridgeLane+1)%9;
             case 82 -> {request(7,model.bridgeLane,"");return;}
             case 83 -> {request(8,0,"");return;}
+            case 84 -> {
+                if(confirmReturn){request(11,0,"");return;}
+                warning="return_confirm";
+            }
         }
         redraw();
     }

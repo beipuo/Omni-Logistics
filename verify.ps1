@@ -1,4 +1,4 @@
-param([string]$Jar = 'build\libs\omnilogistics-0.3.1-alpha.jar')
+param([string]$Jar = 'build\libs\omnilogistics-0.4.0-alpha.jar')
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 Add-Type -AssemblyName System.Drawing
@@ -11,7 +11,7 @@ try {
  foreach ($q in $classes) {
   if ($q.Name -match '(Test|Probe)') {throw "Test in production jar: $($q.Name)"}
  }
- foreach ($required in 'Omni','Panel','RelayBlock','ItemPort','Relay','Clip','ClipItem','ClipRender','BulkPort','Dispatch','Edit','Policy','FilterPolicy','GhostReceiver','HeiGhostPlugin','Matrix','MatrixPanel','MatrixEdit','NetworkBook','RouteFilter','SelectedNbt','ChannelFilters','FilterConditions','FilterInventory','WrenchItem','ConsoleControl','ConsoleControl$Desk','ConsoleControl$ConsoleUI','integration/ae2s/AeBridge','integration/ports/ResourcePort') {
+ foreach ($required in 'Omni','Panel','RelayBlock','ItemPort','Relay','Clip','ClipItem','ClipRender','BulkPort','Dispatch','Edit','Policy','FilterPolicy','GhostReceiver','HeiGhostPlugin','Matrix','MatrixPanel','MatrixEdit','NetworkBook','RouteFilter','SelectedNbt','ChannelFilters','FilterConditions','FilterInventory','WrenchItem','ConsoleControl','ConsoleControl$Desk','ConsoleDashboard','BridgeRack','RecipeSpec','RecipeTransfer','RecipeCardItem','FreightStats','integration/ae2s/AeBridge','integration/ports/ResourcePort') {
   if (!$z.GetEntry("dev/jiuqian/omni/$required.class")) {throw "Missing class $required"}
  }
  $root = (Resolve-Path 'src/main/resources').Path
@@ -34,7 +34,7 @@ try {
     $images++
    } finally { $png.Dispose() }
   } elseif ($source.Extension -eq '.lang') {
-   $keys[$source.BaseName] = @(Get-Content -Encoding utf8 $source.FullName | Where-Object { $_ } | ForEach-Object { ($_ -split '=',2)[0] } | Sort-Object)
+   $keys[$source.BaseName] = @(Get-Content -Encoding utf8 $source.FullName | Where-Object { $_ -and $_ -match '=' -and $_ -notmatch '^\s*#' } | ForEach-Object { ($_ -split '=',2)[0] } | Sort-Object)
   } else {
    $obj = Get-Content -Encoding utf8 $source.FullName -Raw | ConvertFrom-Json
    if ($obj.textures) {
@@ -48,5 +48,6 @@ try {
  }
  if ($images -ne 6 -or $entries.Count -ne $resources.Count + $classes.Count + 1) {throw 'Unexpected asset count'}
  if (Compare-Object $keys.en_us $keys.zh_cn) {throw 'Language key mismatch'}
+ foreach ($lang in $keys.Values) { if ( ($lang | Group-Object | Where-Object Count -gt 1) ) {throw 'Duplicate language key'} }
  Write-Host "Verified: $($classes.Count) Omni classes, $($resources.Count) unchanged resources, $images PNGs, $($keys.en_us.Count) keys per language; no dependency classes or nested JARs."
 } finally { $z.Dispose() }

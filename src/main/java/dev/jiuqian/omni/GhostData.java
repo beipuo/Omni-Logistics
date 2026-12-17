@@ -5,7 +5,7 @@ import io.netty.buffer.ByteBuf;
 import net.minecraft.nbt.*;
 
 final class GhostData {
-    static final int LIMIT = 8192;
+    static final int LIMIT = 24576; // envelope for two independently bounded banks plus settings
     static byte[] encode(NBTTagCompound tag) {
         if (tag == null || tag.isEmpty()) return new byte[0];
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -32,11 +32,11 @@ final class GhostData {
         try (DataInputStream check = new DataInputStream(new ByteArrayInputStream(data))) {
             if (check.readUnsignedByte() != 10) throw new IOException("Expected compound");
             check.readUTF();
-            scan(check,10,1,new int[]{512});
+            scan(check,10,1,new int[]{1200});
             if (check.available() != 0) throw new IOException("Trailing ghost data");
         } catch (IOException ex) { throw new IllegalArgumentException("Ghost data shape",ex); }
         try (DataInputStream in = new DataInputStream(new ByteArrayInputStream(data))) {
-            NBTTagCompound tag = CompressedStreamTools.read(in,new NBTSizeTracker(32768));
+            NBTTagCompound tag = CompressedStreamTools.read(in,new NBTSizeTracker(131072));
             if (in.available() != 0) throw new IllegalArgumentException("Trailing ghost data");
             return tag;
         } catch (IOException ex) { throw new IllegalArgumentException("Ghost data", ex); }
@@ -44,7 +44,7 @@ final class GhostData {
 
     /** Reject impossible announced lengths without calling Minecraft's array allocators. */
     private static void scan(DataInputStream in,int type,int depth,int[] remaining) throws IOException {
-        if (--remaining[0] < 0 || depth > 16) throw new IOException("Ghost data complexity");
+        if (--remaining[0] < 0 || depth > 20) throw new IOException("Ghost data complexity");
         switch (type) {
             case 1 -> in.skipNBytes(1);
             case 2 -> in.skipNBytes(2);

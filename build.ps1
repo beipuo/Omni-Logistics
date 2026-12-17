@@ -47,6 +47,8 @@ $cp = @(
  artifact com.google.code.gson gson 2.14.0
  artifact org.apache.commons commons-lang3 3.20.0
  artifact com.google.code.findbugs jsr305 3.0.2
+ artifact org.jetbrains annotations 26.0.2-1
+ artifact it.unimi.dsi fastutil 8.5.18
  artifact io.netty netty-buffer 4.2.15.Final
  artifact io.netty netty-common 4.2.15.Final
  artifact io.netty netty-transport 4.2.15.Final
@@ -57,7 +59,7 @@ $cp = @(
 $work = "build\local-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $classes = "$work\classes"
 $tests = "$work\tests"
-$release = 'build\libs\omnilogistics-0.3.1-alpha.jar'
+$release = 'build\libs\omnilogistics-0.4.0-alpha.jar'
 New-Item -Type Directory -Force $classes,$tests,'build\libs' | Out-Null
 $src = @(Get-ChildItem src\main\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
 $opts = @('-proc:none','-encoding','UTF-8','--release','21','-classpath',($cp -join ';'),'-d',$classes)

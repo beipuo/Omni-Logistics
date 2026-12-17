@@ -23,30 +23,61 @@ public final class Matrix {
     boolean dimModule, aeModule, eternal, legacyDim, legacyAE;
 
     public record ChannelView(int index, boolean send, boolean enabled, int mask, int[] moved) {}
+    public record LaneTelemetry(int[] last30,int[] last60,int[] last120,int[] escrow,String[] reason,boolean[] fault) {}
+
+    public LaneTelemetry telemetry(int lane) {
+        if (lane<0||lane>=LANES)throw new IllegalArgumentException("lane");
+        Lane l=lanes[lane];
+        int[][] t=l.stats.totals(clip.world.getTotalWorldTime());
+        int[] cargo=new int[MEDIA];boolean[] fault=new boolean[MEDIA];String[] status=l.stats.reason.clone();
+        for(int k=0;k<MEDIA;k++){
+            Relay r=l.peers[k];
+            cargo[k]=r.quantity()+l.ledger.outstanding(k,l.recipe);
+            fault[k]=r.fault||(l.recipe.uses(k)&&l.ledger.fault);
+            if(fault[k])status[k]="fault";
+            else if(!l.enabled||(l.mask&(1<<k))==0)status[k]="off";
+            else if(cargo[k]>0&&"idle".equals(status[k]))status[k]="escrow";
+        }
+        return new LaneTelemetry(t[0],t[1],t[2],cargo,status,fault);
+    }
     public record TopologyEdge(UUID from, int fromLane, UUID to, int toLane, int mediaMask, boolean bridge) {}
 
     /** Configuration adjacency, not measured traffic or device availability. */
     public static List<TopologyEdge> topology(WorldServer world,UUID viewer,UUID selectedNetwork) {
+        return topology(world,viewer,selectedNetwork,e->true);
+    }
+    public static List<TopologyEdge> topology(WorldServer world,UUID viewer,UUID selectedNetwork,
+                                              java.util.function.Predicate<TopologyEdge> query) {
         NetworkBook b=NetworkBook.get(world);
         if (b==null || !b.canUse(selectedNetwork,viewer)) return List.of();
         List<Matrix> visible=LOADED.values().stream().filter(m -> m.onServer() && b.canUse(m.net,viewer)
-                && b.canUse(m.net,m.owner)).limit(128).toList();
+                && b.canUse(m.net,m.owner)).sorted(Comparator.comparing(m->!selectedNetwork.equals(m.net))).limit(192).toList();
         List<TopologyEdge> result=new ArrayList<>();
+        Map<UUID,List<Matrix>> byNetwork=new HashMap<>();
+        for(Matrix node:visible)byNetwork.computeIfAbsent(node.net,k->new ArrayList<>()).add(node);
+        int probes=0;
         for (Matrix a:visible) for(Lane send:a.lanes) {
             if(!send.enabled || !send.send || send.mask==0) continue;
             NetworkBook.Point change=b.bridge(a.id(),send.index,a.net,a.owner);
-            UUID net=change==null?a.net:change.network();
-            if(!selectedNetwork.equals(a.net) && !selectedNetwork.equals(net)) continue;
-            int destLane=change==null?send.index:change.lane();
-            for(Matrix z:visible) {
+            NetworkBook.Point home=new NetworkBook.Point(a.net,send.index);
+            Set<NetworkBook.Point> routes=new LinkedHashSet<>();
+            if(change!=null)routes.add(change);else{routes.add(home);routes.addAll(b.rackLinks(home));}
+            for(NetworkBook.Point route:routes){
+            UUID net=route.network();
+            if(!selectedNetwork.equals(a.net)&&!selectedNetwork.equals(net))continue;
+            int destLane=route.lane();
+            for(Matrix z:byNetwork.getOrDefault(net,List.of())) {
+                if(++probes>20000)return List.copyOf(result);
                 if(z==a || !net.equals(z.net) || a.clip.world==z.clip.world && a.position().equals(z.position())) continue;
                 Lane receive=z.lanes[destLane];
                 int overlap=send.mask & receive.mask;
                 if(!receive.enabled || receive.send || overlap==0) continue;
                 if(a.dimension()!=z.dimension() && !(send.across && receive.across
                         && (a.dimModule||a.legacyDim) && (z.dimModule||z.legacyDim))) continue;
-                result.add(new TopologyEdge(a.id(),send.index,z.id(),destLane,overlap,change!=null));
+                TopologyEdge edge=new TopologyEdge(a.id(),send.index,z.id(),destLane,overlap,!home.equals(route));
+                if(query.test(edge))result.add(edge);
                 if(result.size()==96) return List.copyOf(result);
+            }
             }
         }
         return List.copyOf(result);
@@ -62,6 +93,11 @@ public final class Matrix {
         boolean enabled, send, across;
         int mask = 1, face, delay = 10, amount, batch, redstone, distribution, priority, nativeBits;
         RouteFilter bank = RouteFilter.ANY;
+        final int[] amountByKind=new int[MEDIA],batchByKind=new int[MEDIA];
+        final FreightStats stats=new FreightStats();
+        RecipeSpec recipe=RecipeSpec.NONE;
+        final RecipeLedger ledger=new RecipeLedger();
+        boolean repairing;
 
         Lane(int index) {
             this.index = index;
@@ -74,12 +110,24 @@ public final class Matrix {
             }
         }
 
-        boolean busy() { return Arrays.stream(peers).anyMatch(r -> r.hasCargo() || r.fault); }
+        boolean busy() { return ledger.active() || Arrays.stream(peers).anyMatch(r -> r.hasCargo() || r.fault); }
+        boolean returnable(){
+            return ledger.active()&&!ledger.fault&&!ledger.armed&&!ledger.returning
+                    ||Arrays.stream(peers).anyMatch(Relay::returnable);
+        }
+        boolean recover(){
+            if(!returnable())return false;
+            repairing=true;
+            if(ledger.active()&&!ledger.fault&&!ledger.armed)ledger.returning=true;
+            for(Relay r:peers)r.askReturn();
+            save();return true;
+        }
         boolean running(Relay r) {
             return enabled && (mask & (1 << r.medium)) != 0 && net != null && (r.medium != 3 || Loader.isModLoaded("mekanism"));
         }
         int limit(int kind) {
             int max = Policy.rate(kind,chips);
+            int amount=amountByKind[kind];
             return amount <= 0 ? max : Math.min(max,amount);
         }
         boolean powered() {
@@ -87,7 +135,9 @@ public final class Matrix {
         }
         void count(int kind,int added) {
             moved[kind] = (int)Math.min(Integer.MAX_VALUE,(long)moved[kind] + Math.max(0,added));
+            if(added>0)note(kind,added,"moving");
         }
+        void note(int kind,int added,String why) {stats.mark(clip.world.getTotalWorldTime(),kind,added,why);}
 
         void apply() {
             for (Relay r : peers) {
@@ -166,8 +216,19 @@ public final class Matrix {
     }
 
     void tick(boolean host) {
-        for (Lane lane : lanes) if (lane.send && lane.enabled) {
-            for (Relay r : lane.peers) if (host || r.hasCargo()) r.update();
+        if (clip.world instanceof WorldServer world) ConsolePresets.sync(this,world);
+        for(Lane lane:lanes){
+            if(lane.repairing){
+                boolean active=false;
+                for(Relay r:lane.peers){
+                    boolean want=!r.fault&&r.returning || lane.recipe.uses(r.medium)&&lane.recipe.driver()==r.medium
+                            &&lane.ledger.returning&&!lane.ledger.fault;
+                    if(want){r.update();active=true;}
+                }
+                if(!active){lane.repairing=false;lane.enabled=false;lane.apply();save();}
+                continue;
+            }
+            if(lane.send&&lane.enabled)for(Relay r:lane.peers)if(host||r.hasCargo()||lane.ledger.active())r.update();
         }
     }
 
@@ -187,18 +248,24 @@ public final class Matrix {
 
     void apply() { for (Lane l : lanes) l.apply(); save(); }
     void save() { if (Clip.usable(clip.world,clip.anchor())) clip.world.getChunk(clip.anchor()).markDirty(); }
-    void release() {
+    void release(){release(null);}
+    void release(EntityPlayerMP recipient) {
         detach();
         if (clip.world instanceof WorldServer w) {
             NetworkBook book=NetworkBook.get(w);
             if (book!=null) book.clearBridges(id(),owner);
         }
-        if (chips > 0) drop(new ItemStack(Omni.accelerator,chips));
-        if (dimModule) drop(new ItemStack(Omni.dimensional));
-        if (aeModule) drop(new ItemStack(Omni.nativeChip));
-        if (eternal) drop(new ItemStack(Omni.eternal));
+        if (chips > 0) returnUpgrade(recipient,new ItemStack(Omni.accelerator,chips));
+        if (dimModule) returnUpgrade(recipient,new ItemStack(Omni.dimensional));
+        if (aeModule) returnUpgrade(recipient,new ItemStack(Omni.nativeChip));
+        if (eternal) returnUpgrade(recipient,new ItemStack(Omni.eternal));
         chips = 0;
         dimModule = aeModule = eternal = false;
+    }
+
+    private void returnUpgrade(EntityPlayerMP p,ItemStack stack) {
+        if (p!=null) {p.inventory.addItemStackToInventory(stack);p.inventory.markDirty();}
+        if (!stack.isEmpty()) drop(stack);
     }
 
     void drop(ItemStack stack) {
@@ -239,6 +306,8 @@ public final class Matrix {
                 Relay r = l.peers[m];
                 if (r.hasCargo() || r.fault) n.setTag("Escrow" + m,r.writeCargo());
             }
+            if(l.ledger.active())n.setTag("Ledger",l.ledger.write());
+            if(l.repairing)n.setBoolean("Repairing",true);
             box.setTag("Lane" + l.index,n);
         }
         return box;
@@ -259,12 +328,17 @@ public final class Matrix {
         n.setInteger("Priority",l.priority);
         n.setInteger("Native",l.nativeBits);
         n.setTag("Filter",l.bank.write());
+        n.setTag("Recipe",l.recipe.write());
+        for(int k=0;k<MEDIA;k++){
+            n.setInteger("Amount"+k,l.amountByKind[k]);n.setInteger("Batch"+k,l.batchByKind[k]);
+        }
         return n;
     }
 
     static void configure(Lane l,NBTTagCompound n,RouteFilter bank) {
         if (!validConfig(n)) throw new IllegalArgumentException("Channel settings");
         l.enabled = n.getBoolean("On");
+        if(l.send!=n.getBoolean("Send"))l.stats.reset();
         l.send = n.getBoolean("Send");
         l.across = n.getBoolean("Across");
         l.mask = n.getInteger("Media");
@@ -277,10 +351,24 @@ public final class Matrix {
         l.priority = n.getInteger("Priority");
         l.nativeBits = n.getInteger("Native");
         l.bank = bank;
+        l.recipe = RecipeSpec.read(n.getCompoundTag("Recipe"));
+        for(int k=0;k<MEDIA;k++){
+            l.amountByKind[k]=n.hasKey("Amount"+k,3)?n.getInteger("Amount"+k):l.amount;
+            l.batchByKind[k]=n.hasKey("Batch"+k,3)?n.getInteger("Batch"+k):l.batch;
+        }
     }
 
     static boolean validConfig(NBTTagCompound n) {
         int mask = n.getInteger("Media");
+        try {
+            if(n.hasKey("Recipe")&&!n.hasKey("Recipe",10))return false;
+            RecipeSpec recipe=RecipeSpec.read(n.getCompoundTag("Recipe"));
+            if((mask&recipe.kinds())!=recipe.kinds())return false;
+            for(int k=0;k<MEDIA;k++){
+                if(n.hasKey("Amount"+k)&&!between(n,"Amount"+k,0,16000))return false;
+                if(n.hasKey("Batch"+k)&&!between(n,"Batch"+k,0,16000))return false;
+            }
+        }catch(RuntimeException|LinkageError malformed){return false;}
         return n.hasKey("Filter",10) && mask >= 0 && mask <= 15 && between(n,"Face",0,5)
                 && between(n,"Delay",1,1200) && between(n,"Amount",0,16000)
                 && between(n,"Batch",0,16000) && between(n,"Signal",0,2)
@@ -315,6 +403,8 @@ public final class Matrix {
                     l.enabled = false;
                     for (Relay r : l.peers) r.fault = r.hasCargo() || r.fault;
                 }
+                if(n.hasKey("Ledger",10))l.ledger.read(n.getCompoundTag("Ledger"),l.recipe);
+                l.repairing=n.getBoolean("Repairing");
             }
         }
     }

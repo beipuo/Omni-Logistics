@@ -49,9 +49,37 @@ public final class AeNetwork {
 
     public Object storageIdentity() { return grid; }
 
+    boolean live() { return accessible(tile, face, owner) == node && node.grid() == grid; }
+    IGrid grid() { return grid; }
+    IGridNode node() { return node; }
+
+    /** A read-only snapshot of exact keyed availability, independent of a single powered operation. */
+    public int stock(AEKey key) {
+        if (!live()) return -1;
+        long count = grid.getStorageService().getCachedInventory().get(key);
+        return (int) Math.max(0, Math.min(Integer.MAX_VALUE, count));
+    }
+
+    /** Bounded page of cache keys; each actual mutation must still use a powered keyed operation. */
+    public <T extends AEKey> java.util.List<T> keys(Class<T> type,int offset,int page) {
+        if(!live())return java.util.List.of();
+        var cached=grid.getStorageService().getCachedInventory();
+        int size=cached.size();if(size<=0)return java.util.List.of();
+        int start=Math.floorMod(offset,size),limit=Math.min(Math.max(page,1),512);
+        var iterator=cached.keySet().iterator();
+        for(int i=0;i<start&&iterator.hasNext();i++)iterator.next();
+        java.util.List<T> result=new java.util.ArrayList<>();
+        for(int i=0;i<limit;i++){
+            if(!iterator.hasNext())break;
+            AEKey key=iterator.next();
+            if(type.isInstance(key)&&cached.get(key)>0)result.add(type.cast(key));
+        }
+        return result;
+    }
+
     public int transfer(AEKey key, int requested, boolean insert, boolean simulate) {
         return AeTransfer.run(requested, simulate, (count, mode) -> {
-            if (accessible(tile, face, owner) != node || node.grid() != grid) return 0;
+            if (!live()) return 0;
             var energy = grid.getEnergyService();
             var inventory = grid.getStorageService().getInventory();
             return insert ? StorageHelper.poweredInsert(energy, inventory, key, count, source, mode)

@@ -41,6 +41,10 @@ public abstract class ResourcePort {
 
     public static ResourcePort open(TileEntity tile, EnumFacing face, UUID owner, int medium,
                                     boolean ae, String resource) {
+        return open(tile,face,owner,medium,ae,resource,0);
+    }
+    public static ResourcePort open(TileEntity tile, EnumFacing face, UUID owner, int medium,
+                                    boolean ae, String resource,int offset) {
         if (face == null || owner == null || (owner.getMostSignificantBits() == 0
                 && owner.getLeastSignificantBits() == 0) || tile == null
                 || !(tile.getWorld() instanceof WorldServer world)) return null;
@@ -50,7 +54,7 @@ public abstract class ResourcePort {
         if (!live.getAsBoolean()) return null;
         String selectedId = resource == null ? "" : resource;
         if (ae) return medium == FLUID && Loader.isModLoaded("ae2")
-                ? AeFluidPort.open(tile, face, owner, selectedId) : null;
+                ? AeFluidPort.open(tile, face, owner, selectedId,offset) : null;
         return switch (medium) {
             case FLUID -> {
                 var cap = CapabilityFluidHandler.FLUID_HANDLER_CAPABILITY;
@@ -86,6 +90,21 @@ public abstract class ResourcePort {
         int requested = Math.min(amount, count(chosen));
         // Preserve the actual returned key and amount even if a third-party source returns a different key.
         return observed(withdraw(requested, false, chosen), requested).copy();
+    }
+
+    /** Unknown stock returns -1; callers with an upper/floor rule fail closed. */
+    public int stock(NBTTagCompound parcel){return -1;}
+    /** Unknown binding cannot be replaced by whole-side access. */
+    public ResourcePort restrictSlots(int[] slots){return slots.length==0?this:null;}
+    public final int exactPreview(NBTTagCompound key,int limit){
+        int n=Math.min(count(key),limit);
+        if(n<=0||!live.getAsBoolean())return 0;
+        NBTTagCompound sample=observed(withdraw(n,true,key),n);
+        return matches(key,sample)?count(sample):0;
+    }
+    public final NBTTagCompound takeExact(NBTTagCompound key,int limit){
+        int n=exactPreview(key,limit);
+        return n<=0||!live.getAsBoolean()?empty():observed(withdraw(n,false,key),n);
     }
 
     public final int count(NBTTagCompound parcel) {
@@ -223,6 +242,19 @@ public abstract class ResourcePort {
                 return makeParcel(FLUID, FluidRegistry.getFluidName(result), result.amount, result.tag);
             }
 
+            @Override public int stock(NBTTagCompound parcel){
+                IFluidHandler handler=live.getAsBoolean()?endpoint.get():null;
+                FluidStack key=fluidStack(parcel,1);
+                if(handler==null||key==null)return -1;
+                var props=handler.getTankProperties();
+                if(props==null||props.length==0||props.length>512)return -1;
+                long stock=0;
+                for(var tank:props)if(tank!=null){
+                    FluidStack stack=tank.getContents();
+                    if(stack!=null&&key.isFluidEqual(stack))stock+=Math.max(stack.amount,0);
+                }
+                return (int)Math.min(Integer.MAX_VALUE,stock);
+            }
             @Override int deposit(NBTTagCompound parcel, int amount, boolean simulate) {
                 IFluidHandler handler = endpoint.get();
                 if (handler == null || (!selectedId.isEmpty() && !selectedId.equals(parcel.getString("Id")))) return 0;
@@ -259,6 +291,10 @@ public abstract class ResourcePort {
 
     private static ResourcePort energy(Supplier<IEnergyStorage> endpoint, BooleanSupplier live) {
         return new ResourcePort(ENERGY, live) {
+            @Override public int stock(NBTTagCompound parcel){
+                IEnergyStorage h=live.getAsBoolean()?endpoint.get():null;
+                return h==null?-1:Math.max(0,h.getEnergyStored());
+            }
             @Override NBTTagCompound withdraw(int amount, boolean simulate, NBTTagCompound chosen) {
                 IEnergyStorage handler = endpoint.get();
                 int got = handler != null && handler.canExtract() ? checked(handler.extractEnergy(amount, simulate), amount) : 0;

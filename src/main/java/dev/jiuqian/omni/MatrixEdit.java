@@ -42,6 +42,7 @@ public final class MatrixEdit {
         v.eternal = m.eternal;
         v.lock = m.lanes[s.lane].busy();
         v.allLock = m.hasUnsettled();
+        v.recoverable=m.lanes[s.lane].returnable();
         v.config = GhostData.encode(Matrix.config(m.lanes[v.lane]));
         Clipboard clip=copied.get(p.getUniqueID());
         if(clip!=null&&Objects.equals(clip.network,m.net))
@@ -83,14 +84,14 @@ public final class MatrixEdit {
         UUID net = NONE, bridge = NONE;
         int bridgeLane;
         String label = "",laneName = "";
-        boolean dim,nativeModule,eternal,lock,allLock;
+        boolean dim,nativeModule,eternal,lock,allLock,recoverable;
         byte[] config = new byte[0];
         boolean scan;
         byte[] clipFilter=new byte[0];
         List<Choice> choices = List.of();
         @Override public void toBytes(ByteBuf b) {
             b.writeLong(ticket).writeByte(lane).writeByte(chips).writeBoolean(dim)
-                    .writeBoolean(nativeModule).writeBoolean(eternal).writeBoolean(lock).writeBoolean(allLock);
+                    .writeBoolean(nativeModule).writeBoolean(eternal).writeBoolean(lock).writeBoolean(allLock).writeBoolean(recoverable);
             putId(b,net); putId(b,bridge); b.writeByte(bridgeLane); Edit.put(b,label,32); Edit.put(b,laneName,24);
             GhostData.write(b,config);
             b.writeBoolean(scan);GhostData.write(b,clipFilter);b.writeByte(choices.size());
@@ -98,7 +99,7 @@ public final class MatrixEdit {
         }
         @Override public void fromBytes(ByteBuf b) {
             ticket=b.readLong(); lane=b.readUnsignedByte(); chips=b.readUnsignedByte(); dim=b.readBoolean();
-            nativeModule=b.readBoolean(); eternal=b.readBoolean(); lock=b.readBoolean(); allLock=b.readBoolean();
+            nativeModule=b.readBoolean(); eternal=b.readBoolean(); lock=b.readBoolean(); allLock=b.readBoolean();recoverable=b.readBoolean();
             net=getId(b); bridge=getId(b); bridgeLane=b.readUnsignedByte(); label=Edit.get(b,32); laneName=Edit.get(b,24);
             config=GhostData.read(b);
             scan=b.readBoolean();clipFilter=GhostData.read(b);
@@ -185,6 +186,7 @@ public final class MatrixEdit {
             case 7 -> !lane.busy() && lane.send && !NONE.equals(c.network)
                     && book.setBridge(m.id(),s.lane,m.owner,m.net,c.network,c.arg);
             case 8 -> !lane.busy() && book.setBridge(m.id(),s.lane,m.owner,m.net,null,0);
+            case 11 -> lane.recover();
             default -> false;
         };
         if (!ok) return false;
@@ -201,8 +203,7 @@ public final class MatrixEdit {
         int nativeBits=n.getInteger("Native");
         if(!RecipeSpec.read(n.getCompoundTag("Recipe")).empty() && !n.getBoolean("Send"))return false;
         if (n.getBoolean("Across") && !m.dimModule && !m.legacyDim) return false;
-        if ((nativeBits & 1) != 0 && bank.exactSample().isEmpty()) return false;
-        if ((nativeBits & 2) != 0 && bank.aeFluidName().isEmpty()) return false;
+        // Filters still apply in the transfer path; unconfigured native mode enumerates a bounded ME page.
         return (nativeBits == 0 || ((m.aeModule || m.legacyAE) && Loader.isModLoaded("ae2")))
                 && ((n.getInteger("Media") & 8) == 0 || Loader.isModLoaded("mekanism"));
     }

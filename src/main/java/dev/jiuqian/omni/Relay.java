@@ -35,12 +35,13 @@ public final class Relay extends TileEntity implements ITickable {
     private NBTTagCompound unidentified = new NBTTagCompound();
     String channel = "";
     EnumFacing face = EnumFacing.DOWN;
-    boolean source, across, ae, fault;
+    boolean source, across, ae, fault, returning;
     int chips;
     ItemStack sample = ItemStack.EMPTY, pending = ItemStack.EMPTY;
     long token, expires;
     int cursor;
     private int nextReceiver, scan;
+    int nativeCursor;
     private boolean busy;
 
     void claim(UUID id) {
@@ -48,7 +49,7 @@ public final class Relay extends TileEntity implements ITickable {
         owner = id;
         channel = "";
         face = EnumFacing.DOWN;
-        source = across = ae = fault = false;
+        source = across = ae = fault = returning = false;
         sample = pending = ItemStack.EMPTY;
         filter = FilterPolicy.of(0, ItemStack.EMPTY, "");
         bulk = new NBTTagCompound();
@@ -140,44 +141,80 @@ public final class Relay extends TileEntity implements ITickable {
                 && address.equals(dest.address()) && dest.signal();
     }
 
-    private boolean signal() {
+    boolean signal() {
         return lane == null || lane.redstone == 0 || (world.isAreaLoaded(target(),1,false) && lane.powered());
     }
 
     private int priority() { return lane == null ? 0 : lane.priority; }
     private double distance(Relay dest) { return world == dest.world ? pos.distanceSq(dest.pos) : Double.MAX_VALUE; }
 
+    private Set<Address> addresses() {
+        Address origin=address();
+        if(origin==null)return Set.of();
+        if(lane==null)return Set.of(origin);
+        NetworkBook b=NetworkBook.get((WorldServer)world);
+        if(b==null)return Set.of();
+        NetworkBook.Point home=new NetworkBook.Point(origin.network,origin.channel);
+        NetworkBook.Point redirect=b.bridge(mount.matrix.id(),lane.index,origin.network,owner);
+        if(redirect!=null)return Set.of(new Address(redirect.network(),redirect.lane(),medium));
+        Set<Address> keys=new LinkedHashSet<>();keys.add(origin);
+        for(NetworkBook.Point p:b.rackLinks(home))keys.add(new Address(p.network(),p.lane(),medium));
+        return keys;
+    }
+
+    boolean canReach(Relay other) {
+        Address target=other.address();
+        return target!=null&&addresses().contains(target)&&fits(other,target);
+    }
+
+    List<Relay> recipients() {
+        Set<Address> reachable=addresses();
+        List<List<Relay>> groups=new ArrayList<>();
+        long len=0;
+        for(Address key:reachable){
+            List<Relay> group=routes.get(key);
+            if(group!=null&&!group.isEmpty()){groups.add(group);len+=group.size();}
+        }
+        if(len==0)return List.of();
+        List<Relay> sinks=new ArrayList<>();
+        long start=Math.floorMod((long)scan,len);
+        for(int i=0;i<Math.min(64,len);i++){
+            long index=(start+i)%len;Relay dest=null;
+            for(List<Relay> group:groups){
+                if(index<group.size()){dest=group.get((int)index);break;}
+                index-=group.size();
+            }
+            if(dest==null)continue;
+            Address key=dest.address();
+            if(key!=null&&reachable.contains(key)&&fits(dest,key))sinks.add(dest);
+        }
+        if(len>64)scan=(int)((start+64)%len);
+        int mode=lane==null?4:lane.distribution;
+        if(!sinks.isEmpty()&&(mode==3||mode==4))Collections.rotate(sinks,-Math.floorMod(nextReceiver++,sinks.size()));
+        if(mode==0||mode==4)sinks.sort(Comparator.comparingInt(Relay::priority).reversed());
+        if(mode==1)sinks.sort(Comparator.comparingDouble(this::distance).thenComparing(Comparator.comparingInt(Relay::priority).reversed()));
+        if(mode==2)sinks.sort(Comparator.comparing((Relay d)->world!=d.world).thenComparing(Comparator.comparingDouble(this::distance).reversed()));
+        return sinks;
+    }
+
     @Override public void update() {
         int delay = lane == null ? 10 : mount.matrix.eternal ? 1 : lane.delay;
-        if (world == null || world.isRemote || !source || owner == null || fault || busy || !configured()
-                || Math.floorMod(world.getTotalWorldTime() + pos.toLong(),delay) != 0 || !live() || !signal()) return;
-        Address key = address();
-        if (key != null && lane != null) {
-            NetworkBook book=NetworkBook.get((WorldServer)world);
-            NetworkBook.Point redirected=book == null ? null : book.bridge(mount.matrix.id(),lane.index,key.network,owner);
-            if (redirected != null) key=new Address(redirected.network(),redirected.lane(),medium);
+        if (world == null || world.isRemote || !source || owner == null || fault || busy || (!configured()&&!returning&&!(lane!=null&&lane.ledger.returning))
+                || Math.floorMod(world.getTotalWorldTime()+pos.toLong(),delay)!=0 || !live())return;
+        if(returning){restore();return;}
+        if(!signal()&&!(lane!=null&&lane.ledger.returning)){if(lane!=null)lane.note(medium,0,"redstone");return;}
+        if(lane!=null&&lane.recipe.uses(medium)){
+            if(lane.recipe.driver()==medium)RecipeTransfer.tick(this,lane);
+            return;
         }
-        List<Relay> group = key == null ? null : routes.get(key);
-        if (group == null || group.isEmpty()) return;
-        List<Relay> sinks = new ArrayList<>();
-        int len = group.size();
-        int start = Math.floorMod(scan,len);
-        for (int i = 0; i < Math.min(64,len); i++) {
-            Relay dest = group.get((start+i)%len);
-            if (fits(dest,key)) sinks.add(dest);
-        }
-        if (len > 64) scan = (start + 64) % len;
-        if (sinks.isEmpty()) return;
-        int mode = lane == null ? 4 : lane.distribution;
-        if (mode == 3 || mode == 4) Collections.rotate(sinks,-Math.floorMod(nextReceiver++,sinks.size()));
-        if (mode == 0 || mode == 4) sinks.sort(Comparator.comparingInt(Relay::priority).reversed());
-        if (mode == 1) sinks.sort(Comparator.comparingDouble(this::distance).thenComparing(Comparator.comparingInt(Relay::priority).reversed()));
-        if (mode == 2) sinks.sort(Comparator.comparing((Relay d) -> world != d.world)
-                .thenComparing(Comparator.comparingDouble(this::distance).reversed()));
+        List<Relay> sinks=recipients();
+        if(sinks.isEmpty()){if(lane!=null)lane.note(medium,0,"no_target");return;}
+        int mode=lane==null?4:lane.distribution;
+        if(lane!=null)lane.note(medium,0,hasCargo()?"escrow":"blocked");
         int budget = lane == null ? Policy.rate(medium,chips) : lane.limit(medium);
         for (int i = 0; i < Math.min(sinks.size(),8) && budget > 0 && !fault; i++) {
             Relay dest = sinks.get(i);
-            if (!fits(dest,key)) continue;
+            if (!canReach(dest)) continue;
             boolean held = hasCargo();
             int quota = mode == 3 && !held ? Math.max(1,budget / Math.min(sinks.size()-i,8-i)) : budget;
             int moved = transfer(dest,quota);
@@ -190,7 +227,7 @@ public final class Relay extends TileEntity implements ITickable {
 
     boolean matches(ItemStack item) { return lane == null ? filter.matches(item) : lane.bank.matches(item); }
     boolean matches(NBTTagCompound parcel) { return lane == null || lane.bank.matches(medium,parcel); }
-    int batch() { return lane == null ? 0 : lane.batch; }
+    int batch() { return lane == null ? 0 : lane.batchByKind[medium]; }
 
     private int transfer(Relay dest,int quota) {
         busy = dest.busy = true;
@@ -205,10 +242,7 @@ public final class Relay extends TileEntity implements ITickable {
             if (from == null && pending.isEmpty()) return 0;
             TileEntity dstTile = dest.targetTile();
             if (dstTile == null || dstTile == srcTile) return 0;
-            IItemHandler to = dest.endpoint(dstTile);
-            if (to == null || to == from) return 0;
-            if (from != null && ae && dest.ae && AeBridge.sameGrid(from, to)) return 0;
-            moved = Dispatch.once(new ItemPort(this,dest,srcTile,dstTile,from,to),pending,quota,batch());
+            moved = Dispatch.once(new ItemPort(this,dest,srcTile,dstTile,from),pending,quota,batch());
             return moved;
         } catch (RuntimeException | LinkageError e) {
             // A throwing mod may have committed a write. Never replay an ambiguous parcel.
@@ -233,10 +267,17 @@ public final class Relay extends TileEntity implements ITickable {
         return tile == null || tile instanceof Relay || tile.isInvalid() ? null : tile;
     }
 
-    private IItemHandler endpoint(TileEntity tile) {
+    IItemHandler endpoint(TileEntity tile) {return endpoint(tile,accessFace());}
+    IItemHandler endpointFor(TileEntity tile,EnumFacing side,ItemStack exact) {
+        if(!ae)return endpoint(tile,side);
+        if(!Loader.isModLoaded("ae2")||exact.isEmpty()||!sample.isEmpty()&&!ItemPort.equal(sample,exact))return null;
+        return AeBridge.open(tile,side,owner,exact);
+    }
+
+    IItemHandler endpoint(TileEntity tile,EnumFacing side) {
         if (ae) return Loader.isModLoaded("ae2") ?
-                AeBridge.open(tile, accessFace(), owner, sample) : null;
-        return tile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, accessFace());
+                (sample.isEmpty()?AeBridge.openAny(tile,side,owner,nativeCursor+=127):AeBridge.open(tile,side,owner,sample)) : null;
+        return tile.getCapability(CapabilityItemHandler.ITEM_HANDLER_CAPABILITY, side);
     }
 
     static boolean compatible(TileEntity tile, EnumFacing side, UUID user) {
@@ -247,9 +288,52 @@ public final class Relay extends TileEntity implements ITickable {
                 || (Loader.isModLoaded("ae2") && AeBridge.hasAccess(tile, side, user));
     }
 
+    void quarantine(NBTTagCompound extra){
+        if(!extra.isEmpty()) {unidentified.setTag("BulkExtra",extra.copy());fault=true;save();}
+    }
+
+    void quarantine(ItemStack extra) {
+        if(!extra.isEmpty()){
+            NBTTagCompound held=extra.serializeNBT();
+            held.setInteger("SnapshotCount",extra.getCount());
+            unidentified.setTag("Extra",held);
+            fault=true;save();
+        }
+    }
+
+    boolean returnable(){return !fault&&!returning&&unidentified.isEmpty()&&(!pending.isEmpty()||!bulk.isEmpty());}
+    void askReturn(){if(returnable()){returning=true;save();}}
+    private void restore(){
+        if(lane!=null)lane.note(medium,0,"return_pending");
+        TileEntity host=targetTile();
+        if(host==null)return;
+        try{
+            if(medium==0&&!pending.isEmpty()){
+                var target=endpointFor(host,accessFace(),pending);
+                if(target==null)return;
+                int budget=lane==null?Policy.rate(medium,chips):lane.limit(medium);
+                for(int slot:ItemPort.slots(target,lane==null?RouteFilter.Target.DEFAULT:lane.bank.target(pending))){
+                    if(pending.isEmpty()||budget==0||targetTile()!=host)break;
+                    int size=Math.min(pending.getCount(),budget);
+                    int n=ItemPort.accepted(pending,size,target.insertItem(slot,ItemPort.stackOf(pending,size),false));
+                    if(n>0){pending=ItemPort.stackOf(pending,pending.getCount()-n);budget-=n;save();}
+                }
+            }else if(!bulk.isEmpty()){
+                var rule=lane==null?RouteFilter.Target.DEFAULT:lane.bank.target(medium,bulk);
+                var h=BulkPort.exactEndpoint(this,false,rule,bulk);
+                if(h==null)return;
+                bulk=h.send(bulk,lane==null?Policy.rate(medium,chips):lane.limit(medium));save();
+            }
+            if(!hasCargo()){returning=false;save();}
+        }catch(RuntimeException|LinkageError uncertain){
+            fault=true;save();
+            Omni.log.error("Recovery paused after ambiguous host response",uncertain);
+        }
+    }
     NBTTagCompound writeCargo() {
         NBTTagCompound n = new NBTTagCompound();
         n.setBoolean("Fault",fault);
+        n.setBoolean("Returning",returning);
         if (!pending.isEmpty()) n.setTag("Item",pending.serializeNBT());
         if (!unidentified.isEmpty()) n.setTag("Unidentified",unidentified.copy());
         if (!bulk.isEmpty()) n.setTag("Bulk",bulk.copy());
@@ -258,6 +342,7 @@ public final class Relay extends TileEntity implements ITickable {
 
     void readCargo(NBTTagCompound n) {
         fault = n.getBoolean("Fault");
+        returning=n.getBoolean("Returning");
         unidentified=n.getCompoundTag("Unidentified").copy();
         pending=ItemStack.EMPTY;
         if (n.hasKey("Item",10)) {

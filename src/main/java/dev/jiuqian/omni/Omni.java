@@ -18,8 +18,8 @@ import net.minecraftforge.fml.common.registry.EntityEntryBuilder;
 import net.minecraftforge.fml.relauncher.Side;
 import org.apache.logging.log4j.Logger;
 
-@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.3.1-alpha",
-     acceptedMinecraftVersions = "[1.12.2]", acceptableRemoteVersions = "[0.3.1-alpha]", dependencies = "required-after:forge@[14.23.5.2864,);after:ae2")
+@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.4.0-alpha",
+     acceptedMinecraftVersions = "[1.12.2]", acceptableRemoteVersions = "[0.4.0-alpha]", dependencies = "required-after:forge@[14.23.5.2864,);after:ae2")
 @Mod.EventBusSubscriber(modid = Omni.ID)
 public final class Omni {
     public static final String ID = "omnilogistics";
@@ -33,7 +33,9 @@ public final class Omni {
         log = event.getModLog();
         GameRegistry.registerTileEntity(Relay.class, id("relay"));
         ConsoleControl.init(this);
-        wire = NetworkRegistry.INSTANCE.newSimpleChannel("omni_relay_v3");
+        BridgeRack.init();
+        RecipeCardItem.init();
+        wire = NetworkRegistry.INSTANCE.newSimpleChannel("omni_relay_v4");
         wire.registerMessage(Edit.Show.class, Edit.Snapshot.class, 0, Side.CLIENT);
         wire.registerMessage(Edit.Apply.class, Edit.Request.class, 1, Side.SERVER);
         wire.registerMessage(MatrixEdit.Show.class, MatrixEdit.View.class, 2, Side.CLIENT);
@@ -41,7 +43,7 @@ public final class Omni {
     }
 
     @Mod.EventHandler
-    public void stop(FMLServerStoppedEvent event) { Relay.clearRoutes(); Matrix.reset(); MatrixEdit.reset(); ConsoleControl.stop(); }
+    public void stop(FMLServerStoppedEvent event) { Relay.clearRoutes(); Matrix.reset(); MatrixEdit.reset(); ConsoleControl.stop(); BridgeRack.stop(); RecipeCardItem.clear(); }
 
     @SubscribeEvent
     public static void logout(net.minecraftforge.fml.common.gameevent.PlayerEvent.PlayerLoggedOutEvent event) {

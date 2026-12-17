@@ -83,7 +83,7 @@ public final class Clip extends Entity {
         if (world.isRemote || !usable(world, host())) return;
         if (!hasHost()) {
             matrix.tick(false);
-            if (++absent >= 20 && !matrix.hasUnsettled()) remove(true);
+            if (++absent >= 20 && !matrix.hasUnsettled()) remove(null,true);
             return;
         }
         absent = 0;
@@ -117,7 +117,7 @@ public final class Clip extends Entity {
         if (hand != EnumHand.MAIN_HAND || p.getHeldItemMainhand().getItem() != Omni.wrench) return false;
         if (!world.isRemote && p instanceof EntityPlayerMP player && matrix.permits(player,true)) {
             if (p.isSneaking()) {
-                if (!matrix.hasUnsettled()) remove(!p.capabilities.isCreativeMode);
+                if (!matrix.hasUnsettled()) remove(player,!p.capabilities.isCreativeMode);
                 else player.sendStatusMessage(new net.minecraft.util.text.TextComponentTranslation("omni.cargo_lock"),true);
             } else MatrixEdit.show(player,matrix,0,() -> matrix.permits(player,true)
                     && player.getHeldItemMainhand().getItem() == Omni.wrench);
@@ -125,10 +125,14 @@ public final class Clip extends Entity {
         return true;
     }
 
-    private void remove(boolean drop) {
+    private void remove(EntityPlayerMP recipient, boolean returnItem) {
         if (isDead) return;
-        matrix.release();
-        if (drop) InventoryHelper.spawnItemStack(world, posX, posY, posZ, new ItemStack(Omni.clip));
+        matrix.release(recipient);
+        if (returnItem) {
+            ItemStack recovered = new ItemStack(Omni.clip);
+            if (recipient == null) InventoryHelper.spawnItemStack(world, posX, posY, posZ, recovered);
+            else ClipItem.returnInventory(recipient,recovered);
+        }
         setDead();
     }
 
