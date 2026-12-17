@@ -1,0 +1,62 @@
+package dev.jiuqian.omni;
+
+import net.minecraft.block.Block;
+import net.minecraft.creativetab.CreativeTabs;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemBlock;
+import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.event.RegistryEvent;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.common.event.FMLPreInitializationEvent;
+import net.minecraftforge.fml.common.event.FMLServerStoppedEvent;
+import net.minecraftforge.fml.common.eventhandler.SubscribeEvent;
+import net.minecraftforge.fml.common.network.NetworkRegistry;
+import net.minecraftforge.fml.common.network.simpleimpl.SimpleNetworkWrapper;
+import net.minecraftforge.fml.common.registry.GameRegistry;
+import net.minecraftforge.fml.relauncher.Side;
+import org.apache.logging.log4j.Logger;
+
+@Mod(modid = Omni.ID, name = "Omni Logistics", version = "0.1.0-alpha",
+     acceptedMinecraftVersions = "[1.12.2]", dependencies = "required-after:forge@[14.23.5.2864,);after:ae2")
+@Mod.EventBusSubscriber(modid = Omni.ID)
+public final class Omni {
+    public static final String ID = "omnilogistics";
+    static Block relay;
+    static Item shell, wrench, accelerator;
+    static SimpleNetworkWrapper wire;
+    static Logger log;
+
+    @Mod.EventHandler
+    public void start(FMLPreInitializationEvent event) {
+        log = event.getModLog();
+        GameRegistry.registerTileEntity(Relay.class, id("relay"));
+        wire = NetworkRegistry.INSTANCE.newSimpleChannel("omni_relay_v1");
+        wire.registerMessage(Edit.Show.class, Edit.Snapshot.class, 0, Side.CLIENT);
+        wire.registerMessage(Edit.Apply.class, Edit.Request.class, 1, Side.SERVER);
+    }
+
+    @Mod.EventHandler
+    public void stop(FMLServerStoppedEvent event) { Relay.clearRoutes(); }
+
+    static ResourceLocation id(String key) { return new ResourceLocation(ID, key); }
+
+    @SubscribeEvent
+    public static void blocks(RegistryEvent.Register<Block> event) {
+        relay = new RelayBlock().setRegistryName(id("relay"))
+                .setTranslationKey(ID + ".relay").setCreativeTab(CreativeTabs.REDSTONE);
+        event.getRegistry().register(relay);
+    }
+
+    @SubscribeEvent
+    public static void items(RegistryEvent.Register<Item> event) {
+        shell = new ItemBlock(relay).setRegistryName(id("relay"));
+        wrench = accessory("wrench").setMaxStackSize(1);
+        accelerator = accessory("accelerator");
+        event.getRegistry().registerAll(shell, wrench, accelerator);
+    }
+
+    private static Item accessory(String key) {
+        return new Item().setRegistryName(id(key)).setTranslationKey(ID + "." + key)
+                .setCreativeTab(CreativeTabs.REDSTONE);
+    }
+}
