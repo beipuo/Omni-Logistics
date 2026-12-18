@@ -12,7 +12,7 @@ import net.minecraftforge.fml.common.gameevent.TickEvent;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-/** Client-only stamped planes and local outlines. Nothing here changes an entity box or loads chunks. */
+/** Client-side planes, joined borders and matching ray-trace boxes for loaded attachments. */
 @SideOnly(Side.CLIENT)
 @Mod.EventBusSubscriber(modid=Omni.ID,value=Side.CLIENT)
 public final class ClipFrames {
@@ -20,9 +20,11 @@ public final class ClipFrames {
     private static final int BORDER=320, RIM=51, BEVEL=88, TRIM=105;
     private static final int DRAW_CELL_LIMIT=2304;
     private static World current;
-    private static Map<Key,Face> faces=Map.of();
-    private static final Map<Key,Cached> cache=new HashMap<>();
-    private static final Map<Key,Mesh> tickMeshes=new HashMap<>();
+    private static final Map<Key,Face> faces=new HashMap<>();
+    private static final Map<Clip,Key> tracked=new IdentityHashMap<>();
+    private static final Map<Clip,AxisAlignedBB> boxes=new IdentityHashMap<>();
+    private static final Map<Key,Mesh> cache=new HashMap<>();
+
 
     private record Key(BlockPos host,EnumFacing side) {}
     private record Face(Clip clip,int plane,Rect rect,boolean connect) {}
@@ -35,24 +37,75 @@ public final class ClipFrames {
     }
     record Point(double u,double v) {}
     record Triangle(Point a,Point b,Point c,int shade) {}
-    record Mesh(double plane,List<Triangle> triangles) {}
-    private record Cached(Face own,List<Rect> around,Mesh mesh) {}
+    record Mesh(double plane,double centerU,double centerV,double scale,List<Triangle> triangles) {}
+
     private record Corner(int u,int v,int dx,int dy,int trim) {}
 
     private ClipFrames() {}
+    private static void reset(World world){
+        current=world;
+        tracked.clear();boxes.clear();faces.clear();cache.clear();
+    }
+    static void track(Clip clip){
+        if(current!=clip.world)reset(clip.world);
+        tracked.put(clip,null);
+    }
+    static void untrack(Clip clip){remove(clip,tracked.remove(clip));}
+    private static void remove(Clip clip,Key key){
+        boxes.remove(clip);
+        if(key!=null&&faces.containsKey(key)&&faces.get(key).clip==clip){
+            faces.remove(key);invalidate(key);
+        }
+    }
+    private static void invalidate(Key key){
+        for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++)for(int n=-1;n<=1;n++)
+            cache.remove(new Key(offset(key.host,key.side.getAxis(),u,v,n),key.side));
+    }
+
+    static AxisAlignedBB hitbox(Clip clip){return boxes.get(clip);}
+    private static AxisAlignedBB socket(Key key,Face face){
+        var rect=face.rect;
+        double u=(rect.l+rect.r)*.5/SCALE,v=(rect.b+rect.t)*.5/SCALE;
+        double radius=.22*Math.min(1,Math.min(rect.r-rect.l,rect.t-rect.b)/(SCALE*.65));
+        double plane=(double)face.plane/SCALE+
+                (key.side.getAxisDirection()==EnumFacing.AxisDirection.POSITIVE?.05:-.05);
+        AxisAlignedBB box=switch(key.side.getAxis()){
+            case X->new AxisAlignedBB(plane-.05,v-radius,u-radius,plane+.05,v+radius,u+radius);
+            case Y->new AxisAlignedBB(u-radius,plane-.05,v-radius,u+radius,plane+.05,v+radius);
+            case Z->new AxisAlignedBB(u-radius,v-radius,plane-.05,u+radius,v+radius,plane+.05);
+        };
+        return box.offset(key.host);
+    }
+
     @SubscribeEvent public static void tick(TickEvent.ClientTickEvent event){
         if(event.phase!=TickEvent.Phase.END)return;
-        tickMeshes.clear();
         var world=Minecraft.getMinecraft().world;
-        if(world!=current){current=world;faces=Map.of();cache.clear();}
-        if(world==null)return;
-        Map<Key,Face> found=new HashMap<>();
-        for(var entity:world.getLoadedEntityList())if(entity instanceof Clip clip&&!clip.isDead){
+        if(world!=current)reset(world);
+        if(world==null||tracked.isEmpty())return;
+        boolean wrench=NodeClient.holdingWrench();
+        for(var it=tracked.entrySet().iterator();it.hasNext();){
+            var entry=it.next();
+            Clip clip=entry.getKey();
+            Key old=entry.getValue();
+            if(clip.isDead||clip.world!=world){
+                remove(clip,old);it.remove();continue;
+            }
+            if(!wrench&&clip.hidden()){
+                if(old!=null){remove(clip,old);entry.setValue(null);}
+                continue;
+            }
+            if(old!=null&&(!old.host.equals(clip.host())||old.side!=clip.outward())){
+                remove(clip,old);entry.setValue(null);old=null;
+            }
+            if(old!=null&&(clip.ticksExisted+clip.getEntityId())%10!=0)continue;
             Face face=shape(clip);
-            if(face!=null)found.put(new Key(clip.host(),clip.outward()),face);
+            if(face==null){remove(clip,old);entry.setValue(null);continue;}
+            Key key=old==null?new Key(clip.host(),clip.outward()):old;
+            entry.setValue(key);
+            if(!face.equals(faces.get(key))){
+                faces.put(key,face);boxes.put(clip,socket(key,face));invalidate(key);
+            }
         }
-        faces=found;
-        cache.keySet().retainAll(found.keySet());
     }
 
     private static int q(double x){return (int)Math.round(x*SCALE);}
@@ -65,7 +118,10 @@ public final class ClipFrames {
         var pos=clip.host();var world=clip.world;var side=clip.outward();
         if(!Clip.usable(world,pos)||!Clip.usable(world,clip.anchor()))return null;
         var tile=world.getTileEntity(pos);
-        if(tile==null||tile.isInvalid()||tile instanceof Relay)return null;
+        if(tile==null||tile.isInvalid()){
+            // Keep stranded freight discoverable even if the machine was removed.
+            return (clip.signal()&(Clip.CARGO|Clip.FAULT))!=0&&NodeClient.holdingWrench()?fallback(clip):null;
+        }
         try{
             var state=world.getBlockState(pos);
             var size=state.getBoundingBox(world,pos);
@@ -114,7 +170,7 @@ public final class ClipFrames {
             if(own==null)return null;
         }
         if(!Clip.usable(clip.world,self.host)||!Clip.usable(clip.world,clip.anchor()))return null;
-        Mesh drawn=current==clip.world?tickMeshes.get(self):null;
+        Mesh drawn=current==clip.world&&faces.get(self)==own?cache.get(self):null;
         if(drawn!=null)return drawn;
         Rect rect=own.rect;
         List<Rect> joined=new ArrayList<>(10);
@@ -126,22 +182,15 @@ public final class ClipFrames {
                 if(u==0&&v==0&&n==0)continue;
                 BlockPos pos=offset(self.host,axis,u,v,n);
                 Face adj=faces.get(new Key(pos,self.side));
-                if(adj==null||!adj.connect||adj.clip.isDead||adj.plane+n*SCALE!=own.plane
+                if(adj==null||!adj.connect||adj.clip.isDead||!NodeClient.visible(adj.clip)||adj.plane+n*SCALE!=own.plane
                         ||!Clip.usable(clip.world,pos)||!Clip.usable(clip.world,adj.clip.anchor()))continue;
                 Rect projected=adj.rect.shift(u*SCALE,v*SCALE);
                 if(projected.intersects(region))joined.add(projected);
             }
         }
-        Cached known=cache.get(self);
-        if(known!=null&&known.own.equals(own)&&known.around.equals(joined)){
-            tickMeshes.put(self,known.mesh);
-            return known.mesh;
-        }
-        Mesh result=new Mesh((double)own.plane/SCALE,border(rect,joined));
-        if(current==clip.world){
-            cache.put(self,new Cached(own,List.copyOf(joined),result));
-            tickMeshes.put(self,result);
-        }
+        Mesh result=new Mesh((double)own.plane/SCALE,(rect.l+rect.r)*.5/SCALE,(rect.b+rect.t)*.5/SCALE,
+                Math.min(1,Math.min(rect.r-rect.l,rect.t-rect.b)/(double)(SCALE*.65)),border(rect,joined));
+        if(current==clip.world&&faces.get(self)==own)cache.put(self,result);
         return result;
     }
 

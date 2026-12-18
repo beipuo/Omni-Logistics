@@ -14,8 +14,8 @@ public final class ConsolePresets extends WorldSavedData {
     static final int CODE_LIMIT=28000;
     private static final int MAX_PRESETS=32, MAX_RULES=64;
     private static final UUID ZERO=new UUID(0,0);
-    private static final Set<String> INTS=Set.of("Media","Face","Delay","Amount","Batch","Signal","Mode","Priority","Native",
-            "Amount0","Amount1","Amount2","Amount3","Batch0","Batch1","Batch2","Batch3");
+    private static final Set<String> INTS=Set.of("Media","Face","Delay","Signal","Mode","Priority","Native",
+            "Batch0","Batch1","Batch2","Batch3");
     private static final Set<String> FLAGS=Set.of("On","Send","Across");
     private record Key(UUID owner,String name) {}
     private record Group(UUID owner,UUID net,String label) {}
@@ -42,6 +42,8 @@ public final class ConsolePresets extends WorldSavedData {
     static NBTTagCompound normalize(NBTTagCompound tag){
         if(!Matrix.validConfig(tag))throw new IllegalArgumentException("Invalid lane");
         NBTTagCompound n=new NBTTagCompound();
+        n.setString("Title",tag.getString("Title"));
+        for(int i=0;i<Matrix.MEDIA;i++)n.setString("Amount"+i,Policy.parse(tag.getString("Amount"+i)).toString());
         for(String k:INTS)if(tag.hasKey(k,3))n.setInteger(k,tag.getInteger(k));
         for(String k:FLAGS)if(tag.hasKey(k,1))n.setBoolean(k,tag.getBoolean(k));
         n.setTag("Filter",RouteFilter.read(tag.getCompoundTag("Filter")).write());
@@ -49,14 +51,14 @@ public final class ConsolePresets extends WorldSavedData {
         if(!Matrix.validConfig(n))throw new IllegalArgumentException("Invalid lane");
         return n;
     }
-    private static String encode(NBTTagCompound[] lanes){
+    static String encode(NBTTagCompound[] lanes){
         StringJoiner join=new StringJoiner(".",PREFIX,"");
         for(var lane:lanes)join.add(Base64.getUrlEncoder().withoutPadding().encodeToString(GhostData.encode(lane)));
         String code=join.toString();
         if(code.length()>CODE_LIMIT)throw new IllegalArgumentException("Preset too large");
         return code;
     }
-    private static NBTTagCompound[] decode(String code){
+    static NBTTagCompound[] decode(String code){
         if(code==null||code.length()>CODE_LIMIT||!code.startsWith(PREFIX))throw new IllegalArgumentException("Preset format");
         String[] parts=code.substring(PREFIX.length()).split("\\.",-1);
         if(parts.length!=Matrix.LANES)throw new IllegalArgumentException("Preset lane count");
@@ -104,7 +106,7 @@ public final class ConsolePresets extends WorldSavedData {
         for(int i=0;i<filters.length;i++){
             var n=p.lanes[i];
             filters[i]=RouteFilter.read(n.getCompoundTag("Filter"));
-            if(!MatrixEdit.eligible(target,n,filters[i]))return null;
+            if(!MatrixEdit.eligible(n))return null;
         }
         return filters;
     }

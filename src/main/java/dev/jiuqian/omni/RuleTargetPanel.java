@@ -35,7 +35,7 @@ final class RuleTargetPanel extends GuiScreen {
         t.setMaxStringLength(len);t.setText(value);return t;
     }
     private GuiButton button(int id,int cx,int cy,int w,String text){
-        GuiButton b=new GuiButton(id,x+cx,y+cy,w,18,text);buttonList.add(b);return b;
+        GuiButton b=new NodeButton(id,x+cx,y+cy,w,18,text);buttonList.add(b);return b;
     }
 
     @Override public void initGui(){
@@ -47,8 +47,8 @@ final class RuleTargetPanel extends GuiScreen {
         x=(width-290)/2;y=(height-212)/2;
         sides=button(0,134,25,144,"");
         division=button(1,134,70,144,"");
-        slots=field(11,48,96,a);slots.setVisible(kind==RouteFilter.ITEM);
-        division.visible=slots.getVisible();
+        slots=field(11,48,96,a);slots.setVisible(kind==RouteFilter.ITEM||kind==RouteFilter.GAS);
+        division.visible=kind==RouteFilter.ITEM;
         keep=field(12,93,10,k); stock=field(13,115,10,s);limit=field(14,137,10,l);
         button(2,12,183,99,tr("cancel"));
         button(3,179,183,99,tr("done"));
@@ -87,10 +87,11 @@ final class RuleTargetPanel extends GuiScreen {
         drawDefaultBackground();drawRect(x,y,x+290,y+212,0xf4111c25);
         drawString(fontRenderer,tr("delivery"),x+12,y+8,0xff6ee8dd);
         line("recv_face",30);
-        if(slots.getVisible()){line("slot_numbers",53);line("distribution",75);}
+        if(slots.getVisible())line(kind==RouteFilter.GAS?"gas_tanks":"slot_numbers",53);
+        if(division.visible)line("distribution",75);
         line("keep_stock",98);line("max_stock",120);line("move_limit",142);
         for(GuiTextField f:fields()) f.drawTextBox();
-        String help=tr(error?"bad_target":kind==RouteFilter.ITEM?"target_help":"stock_help");
+        String help=tr(error?"bad_target":kind==RouteFilter.ITEM?"target_help":kind==RouteFilter.GAS?"gas_help":"stock_help");
         drawString(fontRenderer,fontRenderer.trimStringToWidth(help,266),x+12,y+163,error?0xffff9a85:0xffafc1cd);
         super.drawScreen(mx,my,delta);
         if(mx>=x+12&&mx<x+280&&my>=y+160&&my<y+176)drawHoveringText(fontRenderer.listFormattedStringToWidth(help,232),mx,my);

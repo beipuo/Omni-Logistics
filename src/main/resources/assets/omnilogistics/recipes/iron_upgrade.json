@@ -1,0 +1,20 @@
+{
+  "type": "forge:ore_shaped",
+  "pattern": [
+    " M ",
+    "MCM",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "type": "forge:ore_dict",
+      "ore": "ingotIron"
+    },
+    "C": {
+      "item": "omnilogistics:copper_upgrade"
+    }
+  },
+  "result": {
+    "item": "omnilogistics:iron_upgrade"
+  }
+}

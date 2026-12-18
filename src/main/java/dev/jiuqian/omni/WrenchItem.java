@@ -25,11 +25,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-/** Single-placement, two-corner survey, and explicit native ME supply modes. */
+/** The held wrench owns its mode, supply link, survey, and node template. */
 @Mod.EventBusSubscriber(modid = Omni.ID)
 public final class WrenchItem extends Item {
-    private static final String DATA = "OmniWrench";
-    private static final int SINGLE = 0, ARRAY = 1, SUPPLY = 2;
+    static final String DATA = "OmniWrench";
+    static final int SINGLE=0, ARRAY=1, SUPPLY=2, COPY=3, MODES=4;
     private static final Map<UUID, AeWrench.Pending> JOBS = new HashMap<>();
 
     @Override public ActionResult<ItemStack> onItemRightClick(World world, EntityPlayer player, EnumHand hand) {
@@ -37,15 +37,21 @@ public final class WrenchItem extends Item {
         if (hand != EnumHand.MAIN_HAND) return new ActionResult<>(EnumActionResult.PASS,stack);
         if (!world.isRemote && player instanceof EntityPlayerMP server && allowed(server)) {
             if (player.isSneaking()) {
-                var tag = stack.getOrCreateSubCompound(DATA);
-                int next = (mode(stack) + 1) % 3;
-                tag.setInteger("Mode", next);
-                tag.removeTag("Array");
-                message(server, "omni.wrench.mode." + next);
+                message(server,"omni.wrench.scroll");
+            } else if(mode(stack)==SINGLE || mode(stack)==COPY){
+                ConsoleControl.open(server);
+            } else if(mode(stack)==ARRAY){
+                var tag=stack.getOrCreateSubCompound(DATA);
+                boolean apply=!tag.getBoolean("UseTemplate");
+                if(apply&&NodeTemplate.read(server)==null){message(server,"omni.wrench.no_template");}
+                else {
+                    tag.setBoolean("UseTemplate",apply);
+                    tag.removeTag("Array");
+                    message(server,apply?"omni.wrench.template_on":"omni.wrench.template_off");
+                }
             } else if (mode(stack) == SUPPLY) {
-                Item hold = player.getHeldItemOffhand().getItem();
-                Item wanted = hold == Omni.clip || hold == Omni.accelerator || hold == Omni.dimensional
-                        || hold == Omni.nativeChip || hold == Omni.eternal ? hold : Omni.clip;
+                Upgrade card=Upgrade.of(player.getHeldItemOffhand());
+                Item wanted=card==Upgrade.BASE?Omni.clip:card.item();
                 ItemStack sample = new ItemStack(wanted);
                 try {
                     int n = pull(server,stack,sample,1,false);
@@ -67,13 +73,30 @@ public final class WrenchItem extends Item {
             float x, float y, float z, EnumHand hand) {
         ItemStack stack = player.getHeldItem(hand);
         int mode = mode(stack);
-        if (hand != EnumHand.MAIN_HAND || mode == SINGLE) return EnumActionResult.PASS;
+        if (hand != EnumHand.MAIN_HAND) return EnumActionResult.PASS;
+        if (mode==SINGLE || mode==COPY) {
+            Clip clip=ClipItem.at(world,pos);
+            // The whole attached face is a convenient open/copy target. Dismount only at the socket.
+            if(clip!=null&&clip.outward()==side){
+                if(mode!=SINGLE || !player.isSneaking())clip.processInitialInteract(player,hand);
+                else if(player instanceof EntityPlayerMP mp)message(mp,"omni.wrench.aim");
+                return EnumActionResult.SUCCESS;
+            }
+            return EnumActionResult.PASS;
+        }
         if (world.isRemote) return EnumActionResult.SUCCESS;
         if (!(player instanceof EntityPlayerMP server) || !allowed(server)) return EnumActionResult.FAIL;
         try {
             if (mode == ARRAY) {
                 WrenchArray.use(server,stack,pos,side);
             } else {
+                var old=location(stack);
+                if(old!=null && old.getInteger("Dimension")==player.dimension && old.getLong("Pos")==pos.toLong()
+                        && old.getInteger("Face")==side.getIndex()){
+                    stack.getOrCreateSubCompound(DATA).removeTag("Link");
+                    message(server,"omni.wrench.unlinked");
+                    return EnumActionResult.SUCCESS;
+                }
                 NBTTagCompound link = Loader.isModLoaded("ae2") ? AeWrench.bind(server,pos,side) : null;
                 if (link == null) {
                     message(server,"omni.wrench.link_denied");
@@ -132,11 +155,39 @@ public final class WrenchItem extends Item {
                 && player.getServerWorld().isCallingFromMinecraftThread();
     }
 
-    private static int mode(ItemStack stack) {
+    static void cycle(EntityPlayerMP player,int delta){
+        var stack=player.getHeldItemMainhand();
+        if(!allowed(player)||stack.getItem()!=Omni.wrench||Math.abs(delta)!=1)return;
+        var tag=stack.getOrCreateSubCompound(DATA);
+        int next=Math.floorMod(mode(stack)+delta,MODES);
+        tag.setInteger("Mode",next);
+        tag.removeTag("Array");
+        player.inventory.markDirty();
+        message(player,"omni.wrench.mode."+next);
+    }
+
+    public static final class Scroll implements net.minecraftforge.fml.common.network.simpleimpl.IMessage {
+        int delta;
+        public Scroll(){}
+        Scroll(int delta){this.delta=delta;}
+        @Override public void toBytes(io.netty.buffer.ByteBuf b){b.writeByte(delta);}
+        @Override public void fromBytes(io.netty.buffer.ByteBuf b){delta=b.readByte();}
+    }
+    public static final class Switch implements net.minecraftforge.fml.common.network.simpleimpl.IMessageHandler<Scroll,net.minecraftforge.fml.common.network.simpleimpl.IMessage>{
+        @Override public net.minecraftforge.fml.common.network.simpleimpl.IMessage onMessage(Scroll m,net.minecraftforge.fml.common.network.simpleimpl.MessageContext ctx){
+            var p=ctx.getServerHandler().player;
+            p.getServerWorld().addScheduledTask(()->cycle(p,m.delta));
+            return null;
+        }
+    }
+
+    static int mode(ItemStack stack) {
         var tag = stack.getSubCompound(DATA);
         int mode = tag == null ? 0 : tag.getInteger("Mode");
-        return mode >= SINGLE && mode <= SUPPLY ? mode : SINGLE;
+        return mode >= SINGLE && mode < MODES ? mode : SINGLE;
     }
+
+    static boolean linked(ItemStack wrench){return location(wrench)!=null;}
 
     private static NBTTagCompound location(ItemStack wrench) {
         var tag = wrench.getSubCompound(DATA);
@@ -179,6 +230,11 @@ public final class WrenchItem extends Item {
         message(player,status);
     }
 
+    static void stop(){
+        for(var job:JOBS.values())job.cancel().run();
+        JOBS.clear();
+    }
+
     @SubscribeEvent public static void logout(PlayerEvent.PlayerLoggedOutEvent e) {
         if (e.player.world.isRemote) return;
         var pending = JOBS.remove(e.player.getUniqueID());
@@ -192,6 +248,9 @@ public final class WrenchItem extends Item {
     @Override @SideOnly(Side.CLIENT)
     public void addInformation(ItemStack stack, World world, List<String> tooltip, ITooltipFlag flag) {
         tooltip.add(new TextComponentTranslation("omni.wrench.mode." + mode(stack)).getFormattedText());
-        tooltip.add(new TextComponentTranslation("omni.wrench.instructions").getFormattedText());
+        if(NodeTemplate.present(stack))tooltip.add(new TextComponentTranslation("omni.wrench.template_ready").getFormattedText());
+        if(location(stack)!=null)tooltip.add(new TextComponentTranslation("omni.wrench.linked").getFormattedText());
+        tooltip.add(new TextComponentTranslation("omni.wrench.scroll").getFormattedText());
+        tooltip.add(new TextComponentTranslation("omni.wrench.help."+mode(stack)).getFormattedText());
     }
 }

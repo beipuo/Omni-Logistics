@@ -12,24 +12,25 @@ import net.minecraftforge.fluids.*;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-/** Local draft; saving a card or a lane is always handled on the server. */
+/** Draft belongs to the current channel. Only Apply on the node persists it. */
 @SideOnly(Side.CLIENT)
 public final class RecipeEditor extends GuiScreen {
     static final int SIZE=8, W=300, H=220;
     private final GuiScreen parent;
     private final Consumer<NBTTagCompound> save;
     private final Runnable importPattern;
-    private final boolean lane;
+    private final long ticket;
     private final NBTTagCompound[] needs=new NBTTagCompound[SIZE];
     private final ItemStack[] icons=new ItemStack[SIZE];
+    private boolean waiting;
     private String error="";
     private int selected,x,y,sets;
-    private boolean blocking,closed;
+    private boolean blocking;
     private GuiTextField count,setCount,fluidName;
-    private GuiButton delivery,clear,paste,pattern;
+    private GuiButton delivery,clear,pattern;
 
-    RecipeEditor(GuiScreen parent,NBTTagCompound initial,Consumer<NBTTagCompound> save,Runnable importPattern,boolean lane){
-        this.parent=parent;this.save=save;this.importPattern=importPattern;this.lane=lane;
+    RecipeEditor(GuiScreen parent,NBTTagCompound initial,Consumer<NBTTagCompound> save,Runnable importPattern,long ticket){
+        this.parent=parent;this.save=save;this.importPattern=importPattern;this.ticket=ticket;
         read(initial);
     }
 
@@ -42,7 +43,12 @@ public final class RecipeEditor extends GuiScreen {
         sets=data.getInteger("Sets");blocking=data.getBoolean("Blocking");
     }
 
-    void replace(NBTTagCompound recipe){
+    void replace(long key,NBTTagCompound recipe){
+        if(key!=ticket||!waiting)return;
+        waiting=false;
+        pattern.enabled=true;
+        if(recipe.isEmpty()){error=tr("pattern_unavailable");return;}
+        error="";
         read(recipe);
         if(setCount!=null){setCount.setText(Integer.toString(sets));select(selected);}
     }
@@ -85,8 +91,8 @@ public final class RecipeEditor extends GuiScreen {
         clear=button(2,234,83,54,"clear");
         delivery=button(3,12,107,84,"delivery");
         button(4,108,107,180,blocking?"blocking_on":"blocking_off");
-        paste=button(5,12,159,135,"load_card");
-        pattern=button(6,153,159,135,"load_pattern"); pattern.visible=importPattern!=null;
+        pattern=button(6,12,159,276,"load_pattern");
+        pattern.enabled=!waiting && net.minecraftforge.fml.common.Loader.isModLoaded("ae2");
         button(7,12,194,101,"cancel");
         button(8,187,194,101,"done");
         count=field(20,193,132,95,5);
@@ -96,7 +102,7 @@ public final class RecipeEditor extends GuiScreen {
     }
 
     private GuiButton button(int id,int cx,int cy,int w,String text){
-        GuiButton b=new GuiButton(id,x+cx,y+cy,w,18,tr(text));buttonList.add(b);return b;
+        GuiButton b=new NodeButton(id,x+cx,y+cy,w,18,tr(text));buttonList.add(b);return b;
     }
     private GuiTextField field(int id,int cx,int cy,int w,int max){
         GuiTextField f=new GuiTextField(id,fontRenderer,x+cx,y+cy,w,16);
@@ -108,7 +114,6 @@ public final class RecipeEditor extends GuiScreen {
         count.setText(present?Integer.toString(needs[i].getInteger("Count")):"");
         count.setVisible(present);count.setFocused(false);
         clear.enabled=delivery.enabled=present;
-        paste.visible=lane;
     }
 
     private boolean capture(){
@@ -125,16 +130,6 @@ public final class RecipeEditor extends GuiScreen {
         }catch(NumberFormatException invalid){return false;}
     }
 
-    private void loadCard(){
-        mc.displayGuiScreen(new FilterInventory(this,stack->{
-            try{
-                NBTTagCompound value=RecipeCardItem.ghostRecipe(stack);
-                if(value==null){error=tr("not_card");return;}
-                replace(value);error="";
-            }catch(RuntimeException bad){error=tr("bad_recipe");}
-        }));
-    }
-
     NBTTagCompound draft(){
         NBTTagCompound data=new NBTTagCompound();
         NBTTagList rows=new NBTTagList();
@@ -146,7 +141,7 @@ public final class RecipeEditor extends GuiScreen {
     }
 
     @Override protected void actionPerformed(GuiButton b){
-        if(b.id==7){closed=true;mc.displayGuiScreen(parent);return;}
+        if(b.id==7){mc.displayGuiScreen(parent);return;}
         if(b.id==2){needs[selected]=new NBTTagCompound();cache(selected);select(selected);error="";return;}
         if(!capture()){error=tr("bad_recipe");return;}
         error="";
@@ -166,10 +161,9 @@ public final class RecipeEditor extends GuiScreen {
                 }));
             }
             case 4 -> {blocking=!blocking;b.displayString=tr(blocking?"blocking_on":"blocking_off");}
-            case 5 -> loadCard();
-            case 6 -> importPattern.run();
+            case 6 -> {waiting=true;pattern.enabled=false;importPattern.run();}
             case 8 -> {
-                try{save.accept(draft());closed=true;mc.displayGuiScreen(parent);}
+                try{save.accept(draft());mc.displayGuiScreen(parent);}
                 catch(RuntimeException invalid){error=tr("bad_recipe");}
             }
             default -> {}
@@ -214,7 +208,7 @@ public final class RecipeEditor extends GuiScreen {
         super.mouseClicked(mx,my,key);
     }
     @Override protected void keyTyped(char c,int key)throws IOException{
-        if(key==1){closed=true;mc.displayGuiScreen(parent);return;}
+        if(key==1){mc.displayGuiScreen(parent);return;}
         for(GuiTextField f:java.util.List.of(count,setCount,fluidName))if(f.getVisible()&&f.textboxKeyTyped(c,key))return;
         super.keyTyped(c,key);
     }

@@ -77,8 +77,7 @@ final class SelectedNbt {
 
     List<Check> checks() { return checks; }
 
-    /** Original text syntax remains valid for v0.2 and v0.3 saves. */
-    static SelectedNbt of(NBTTagCompound sample, String selection, boolean any, boolean legacy) {
+    static SelectedNbt of(NBTTagCompound sample, String selection, boolean any) {
         if (sample == null || selection == null || selection.length() > FilterPolicy.MAX_SELECTION) {
             throw new IllegalArgumentException("NBT sample/selection");
         }
@@ -90,18 +89,12 @@ final class SelectedNbt {
             if (name.isEmpty() || name.chars().anyMatch(Character::isISOControl)) {
                 throw new IllegalArgumentException("Empty or invalid NBT path");
             }
-            List<Node> path;
-            Comparison op = Comparison.EQ;
-            if (legacy) {
-                path = List.of(new Node(name, -1));
-            } else {
-                Matcher match = SELECTOR.matcher(name);
-                if (!match.matches()) throw new IllegalArgumentException("Invalid comparison operator");
-                path = parsePath(match.group(1));
-                op = Comparison.parse(match.group(2));
-            }
+            Matcher match = SELECTOR.matcher(name);
+            if (!match.matches()) throw new IllegalArgumentException("Invalid comparison operator");
+            List<Node> path = parsePath(match.group(1));
+            Comparison op = Comparison.parse(match.group(2));
             NBTBase expected = resolve(sample, path);
-            if (expected == null || (!legacy && !isLeaf(expected))) {
+            if (expected == null || !isLeaf(expected)) {
                 throw new IllegalArgumentException("NBT path must address an existing leaf");
             }
             if (op.ordered() && !finiteNumber(expected)) throw new IllegalArgumentException("Invalid comparison type");

@@ -1,22 +1,14 @@
 # Omni Logistics | Signal steel
 
-Original pixel designs for this local project. The pixel grids, color ramps,
-panel geometry and model bindings were authored from scratch. The PNGs
-were encoded directly from pixel coordinates and grids with Python's standard
-library. No external art, fonts, logos, mod files or model geometry were used.
-Vanilla model parents are referenced by name; they are not bundled.
+The item and world models share a steel housing, teal signal lights and copper accents. The project includes six PNGs. No external fonts, models or mod textures are bundled.
 
-* Relay: a cyan annular socket on each side, four spokes around a lit hub
-  on top and a recessed copper connector underneath. All faces are opaque.
-* Wrench: open steel jaws with a turquoise collar and a copper grip.
-* Accelerator: two amber chevrons on a three-pin cartridge.
-* GUI: 224 x 196 at (0, 0) on a 256 x 256 transparent sheet. The frame has
-  cyan edge lighting and amber registration marks, not interactive controls.
-  Buttons, input and translated text are drawn separately by the client.
+| Resource | Use |
+| --- | --- |
+| `textures/items/wrench.png` | Network wrench sprite with steel jaws, a teal collar and a copper grip. |
+| `textures/items/upgrade.png` | Pixel artwork for the card badge and contacts. The six item models inherit `models/item/upgrade_card.json`. Each tier has a colored frame and one to six lit marks. |
+| `textures/blocks/relay_side.png`, `relay_top.png`, `relay_bottom.png` | Steel, socket and connector surfaces referenced by `models/item/clip.json`. |
+| `textures/entity/clip_frame.png` | Periodic 64 × 64 material for joined outlines, beveled sockets and tinted card surfaces. |
 
-Sprites: 16 x 16. Panel: #152331. Signal: #5FE4DC. Copper: #ED8C4A.
+The item sprites and component surfaces are 16 × 16. The mounted node is drawn by `ClipRender` using the connected perimeter in `ClipFrames` and the beveled geometry in `SocketMesh`. The client traces the socket separately from the full visual border.
 
-* Installed Clip: the renderer builds an open, installation-face-only frame
-  around the visible connected outline. The original 64 × 64 signal-steel
-  material is periodic across both UV axes; steel and teal edge bands are
-  generated in the mesh, not by copying a connected-texture atlas.
+The 312 × 232 node screen uses Minecraft fonts, item rendering and client-drawn controls. `NodeButton` carries the selection and hover colors. The inventory, hotbar and six filter targets share the same relative coordinates for drawing and mouse input.

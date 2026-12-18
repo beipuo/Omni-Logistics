@@ -38,7 +38,7 @@ public final class AeBridge implements IItemHandler {
 
     public static IItemHandler openAny(TileEntity tile,EnumFacing face,UUID owner,int offset) {
         AeNetwork grid=AeNetwork.open(tile,face,owner);
-        return grid==null?null:new ReadPage(grid,grid.keys(AEItemKey.class,offset,128));
+        return grid==null?null:new ReadPage(grid,grid.keys(AEItemKey.class,offset,64));
     }
     private record ReadPage(AeNetwork network,java.util.List<AEItemKey> keys) implements IItemHandler {
         public int getSlots(){return keys.size();}
@@ -90,6 +90,11 @@ public final class AeBridge implements IItemHandler {
 
     public int previewWhole(ItemStack sample,int count,boolean insert){
         return exact(key,sample)?network.transfer(key,count,insert,true):0;
+    }
+
+    /** The recipe journal owns the quantity separately from its one-item sample. */
+    public int commitWhole(ItemStack sample,int count,boolean insert){
+        return exact(key,sample)?network.transfer(key,count,insert,false):0;
     }
 
     private int move(int requested, boolean insert, boolean simulate) {

@@ -26,7 +26,7 @@ final class RouteFilter {
     static final int NAME = FilterPolicy.ITEM;
     static final RouteFilter ANY = new RouteFilter(new NBTTagCompound(), new Rule[SIZE]);
 
-    private static final Set<String> FIELDS = Set.of("K", "M", "D", "A", "L", "P", "Id", "Damage", "Tag", "C", "Rules", "T");
+    private static final Set<String> FIELDS = Set.of("K", "M", "D", "A", "P", "Id", "Damage", "Tag", "C", "Rules", "T");
 
     static final int MAX_STOCK = 1_000_000_000;
     record Target(int face, int[] slots, int keep, int stock, int limit, boolean split) {
@@ -46,7 +46,8 @@ final class RouteFilter {
             this(face, slots, keep, stock, limit, false);
         }
 
-        @Override public int[] slots() { return slots.clone(); }
+        @Override public int[] slots() { return slots.length==0?slots:slots.clone(); }
+        boolean unrestricted(){return slots.length==0;}
 
         boolean plain() {
             return face == -1 && slots.length == 0 && keep == 0 && stock == -1 && limit == 0;
@@ -101,11 +102,11 @@ final class RouteFilter {
         if (raw == null) throw new IllegalArgumentException("Missing rule bank");
         if (raw.isEmpty()) return ANY;
         GhostNbt.checkBank(raw);
-        if (raw.getSize() > SIZE + (raw.hasKey("All") ? 1 : 0)) throw new IllegalArgumentException("Too many filter slots");
+        if (raw.getSize() > SIZE + 2) throw new IllegalArgumentException("Too many filter slots");
         NBTTagCompound immutable = raw.copy();
         Rule[] rules = new Rule[SIZE];
         for (String key : immutable.getKeySet()) {
-            if ("All".equals(key)) {flag(immutable,key); continue;}
+            if ("All".equals(key)||"Blacklist".equals(key)) {flag(immutable,key); continue;}
             if (key.length() != 2 || key.charAt(0) != 'S' || !immutable.hasKey(key, 10)) {
                 throw new IllegalArgumentException("Invalid filter slot");
             }
@@ -125,20 +126,19 @@ final class RouteFilter {
             throw new IllegalArgumentException("Invalid filter entry");
         }
         int kind = draft.getByte("K"), mode = draft.getByte("M");
-        boolean deny = flag(draft, "D"), any = flag(draft, "A"), legacy = flag(draft, "L");
+        boolean deny = flag(draft, "D"), any = flag(draft, "A");
         String name = draft.getString("Id"), selection = draft.getString("P");
         if (selection.length() > FilterPolicy.MAX_SELECTION || name.isEmpty() || name.length() > 128
-                || (mode != FilterPolicy.SELECTED && (any || legacy))
-                || (mode != FilterPolicy.SELECTED && mode != FilterPolicy.ORE && !selection.isEmpty())
-                || (legacy && any)) {
+                || (mode != FilterPolicy.SELECTED && any)
+                || (mode != FilterPolicy.SELECTED && mode != FilterPolicy.ORE && !selection.isEmpty())) {
             throw new IllegalArgumentException("Invalid filter mode fields");
         }
-        if (draft.hasKey("Rules") && (mode != FilterPolicy.SELECTED || draft.hasKey("P") || legacy)) {
+        if (draft.hasKey("Rules") && (mode != FilterPolicy.SELECTED || draft.hasKey("P"))) {
             throw new IllegalArgumentException("Conflicting NBT selectors");
         }
         NBTTagCompound tag = draft.hasKey("Tag") ? draft.getCompoundTag("Tag") : null;
         Target target = targetOptions(draft);
-        if ((deny && !target.plain()) || (kind != ITEM && target.slots().length != 0))
+        if ((deny && !target.plain()) || (kind == FLUID && target.slots().length != 0) || (kind != ITEM && target.split()))
             throw new IllegalArgumentException("Target cannot apply to this kind of rule");
         boolean capsOmitted = flag(draft, "C");
         if (capsOmitted && (kind != ITEM || mode == FilterPolicy.EXACT)) {
@@ -177,7 +177,6 @@ final class RouteFilter {
             case FilterPolicy.EXACT -> parcel -> name.equals(parcel.getString("Id"))
                     && Objects.equals(tag, parcel.getTag("Tag"));
             case FilterPolicy.SELECTED -> {
-                if (legacy) throw new IllegalArgumentException("Invalid old resource rule");
                 SelectedNbt chosen = selected(draft);
                 yield parcel -> name.equals(parcel.getString("Id"))
                         && parcel.hasKey("Tag", 10) && chosen.matches(parcel.getCompoundTag("Tag"));
@@ -191,7 +190,7 @@ final class RouteFilter {
         NBTTagCompound sample = entry.hasKey("Tag", 10) ? entry.getCompoundTag("Tag") : null;
         boolean any = entry.getBoolean("A");
         return entry.hasKey("Rules") ? SelectedNbt.visual(sample, entry.getTag("Rules"), any)
-                : SelectedNbt.of(sample, entry.getString("P"), any, entry.getBoolean("L"));
+                : SelectedNbt.of(sample, entry.getString("P"), any);
     }
 
     private static boolean flag(NBTTagCompound entry, String key) {
@@ -210,20 +209,21 @@ final class RouteFilter {
 
     boolean matches(ItemStack candidate) {
         if (candidate == null || candidate.isEmpty()) return false;
+        if(this==ANY)return true;
         return matchesKind(ITEM, rule -> rule.item.test(candidate));
     }
 
     boolean matches(int kind, NBTTagCompound parcel) {
         if (ResourcePort.parcelCount(kind, parcel) <= 0) return false;
-        return kind == ResourcePort.ENERGY || matchesKind(kind, rule -> rule.resource.test(parcel));
+        return this==ANY || kind == ResourcePort.ENERGY || matchesKind(kind, rule -> rule.resource.test(parcel));
     }
 
     private boolean matchesKind(int kind, Predicate<Rule> match) {
-        boolean all = data.getBoolean("All");
+        boolean all = data.getBoolean("All"), blacklist=data.getBoolean("Blacklist");
         boolean hasAllow = false, allowed = false;
         for (Rule rule : rules) {
             if (rule == null || rule.kind != kind) continue;
-            if (rule.deny) {
+            if (blacklist||rule.deny) {
                 if (match.test(rule)) return false;
             } else {
                 hasAllow = true;
@@ -236,26 +236,28 @@ final class RouteFilter {
     }
 
     Target target(ItemStack item) {
-        if (item == null || item.isEmpty()) return Target.DEFAULT;
+        if (this==ANY || item == null || item.isEmpty()) return Target.DEFAULT;
         for (Rule rule : rules) if (rule != null && rule.kind == ITEM && !rule.deny && rule.item.test(item))
             return rule.target;
         return Target.DEFAULT;
     }
 
     Target target(int kind, NBTTagCompound parcel) {
-        if (ResourcePort.parcelCount(kind, parcel) <= 0 || kind == ResourcePort.ENERGY) return Target.DEFAULT;
+        if (this==ANY || ResourcePort.parcelCount(kind, parcel) <= 0 || kind == ResourcePort.ENERGY) return Target.DEFAULT;
         for (Rule rule : rules) if (rule != null && rule.kind == kind && !rule.deny && rule.resource.test(parcel))
             return rule.target;
         return Target.DEFAULT;
     }
 
     java.util.List<String> allowedIds(int kind) {
+        if(this==ANY||data.getBoolean("Blacklist"))return java.util.List.of();
         java.util.Set<String> ids = new java.util.LinkedHashSet<>();
         for (Rule rule:rules) if (rule != null && rule.kind == kind && !rule.deny) ids.add(rule.name);
         return java.util.List.copyOf(ids);
     }
 
     private Rule uniqueAllow(int kind) {
+        if(this==ANY||data.getBoolean("Blacklist"))return null;
         Rule result = null;
         for (Rule rule : rules) {
             if (rule == null || rule.kind != kind || rule.deny) continue;
@@ -280,22 +282,6 @@ final class RouteFilter {
         parcel.setInteger("Amount", 1);
         parcel.setString("Id", rule.name);
         return matches(FLUID, parcel) ? rule.name : "";
-    }
-
-    static RouteFilter legacy(int mode, ItemStack sample, String selection) {
-        if (sample == null || mode < FilterPolicy.ANY || mode > FilterPolicy.ITEM) {
-            throw new IllegalArgumentException("Invalid v0.2 sample");
-        }
-        if (mode == FilterPolicy.ANY && sample.isEmpty()) return ANY;
-        NBTTagCompound draft = itemGhost(sample);
-        draft.setByte("M", (byte) mode);
-        if (!selection.isEmpty()) draft.setString("P", selection);
-        if (mode == FilterPolicy.SELECTED) draft.setBoolean("L", true);
-        return read(one(draft));
-    }
-
-    static RouteFilter legacyResource(int kind, String name) {
-        return name.isEmpty() || kind == ResourcePort.ENERGY ? ANY : read(one(resourceGhost(kind, name, null)));
     }
 
     static NBTTagCompound itemGhost(ItemStack sample) {
@@ -348,12 +334,6 @@ final class RouteFilter {
         ItemStack sample = new ItemStack(item, 1, damage);
         if (entry.hasKey("Tag", 10)) sample.setTagCompound(entry.getCompoundTag("Tag").copy());
         return sample;
-    }
-
-    private static NBTTagCompound one(NBTTagCompound entry) {
-        NBTTagCompound bank = new NBTTagCompound();
-        bank.setTag("S0", entry);
-        return bank;
     }
 
     private static final class GasNames {

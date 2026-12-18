@@ -9,7 +9,8 @@ import net.minecraft.tileentity.TileEntity;
 final class BulkPort implements Dispatch.Port<NBTTagCompound> {
     private final Relay source,sink;
     private final ResourcePort from;
-    private NBTTagCompound selected=new NBTTagCompound();
+    private NBTTagCompound selected;
+    private int preflight;
 
     private BulkPort(Relay source,Relay sink,ResourcePort from){this.source=source;this.sink=sink;this.from=from;}
 
@@ -17,7 +18,7 @@ final class BulkPort implements Dispatch.Port<NBTTagCompound> {
         TileEntity tile=r.targetTile();
         if(tile==null)return null;
         ResourcePort handler=ResourcePort.open(tile,incoming?ItemPort.receiving(r,rule):r.accessFace(),r.owner,r.medium,r.ae,r.resource,
-                !incoming&&r.ae?r.nativeCursor+=67:0);
+                !incoming&&r.ae&&r.resource.isEmpty()?r.nextPage(72):0);
         return handler==null?null:handler.restrictSlots(rule.slots());
     }
     static ResourcePort exactEndpoint(Relay r,boolean incoming,RouteFilter.Target rule,NBTTagCompound exact) {
@@ -28,7 +29,7 @@ final class BulkPort implements Dispatch.Port<NBTTagCompound> {
         return h==null?null:h.restrictSlots(rule.slots());
     }
     private RouteFilter.Target rule(Relay r,NBTTagCompound box){
-        return r.lane==null?RouteFilter.Target.DEFAULT:r.lane.bank.target(r.medium,box);
+        return r.lane.bank.target(r.medium,box);
     }
     private ResourcePort destination(NBTTagCompound box){
         RouteFilter.Target receiver=ItemPort.fallbackFace(rule(sink,box),rule(source,box));
@@ -36,13 +37,13 @@ final class BulkPort implements Dispatch.Port<NBTTagCompound> {
         return ResourcePort.sameGrid(from,h)?null:h;
     }
     static int route(Relay source,Relay dest,int quota) {
-        ResourcePort from=source.bulk.isEmpty()?endpoint(source,false,RouteFilter.Target.DEFAULT):null;
-        return from==null&&source.bulk.isEmpty()?0:Dispatch.once(new BulkPort(source,dest,from),source.bulk,quota,source.batch());
+        ResourcePort from=!source.hasBulk()?endpoint(source,false,RouteFilter.Target.DEFAULT):null;
+        return from==null&&!source.hasBulk()?0:Dispatch.once(new BulkPort(source,dest,from),source.bulk,quota,source.batch());
     }
     private boolean allowed(NBTTagCompound offer) {
         if(count(offer)==0||!source.matches(offer)||!sink.matches(offer))return false;
-        return source.medium==ResourcePort.ENERGY||((source.resource.isEmpty()||source.resource.equals(offer.getString("Id")))
-                &&(sink.resource.isEmpty()||sink.resource.equals(offer.getString("Id"))));
+        return (source.resource.isEmpty()||source.resource.equals(offer.getString("Id")))
+                &&(sink.resource.isEmpty()||sink.resource.equals(offer.getString("Id")));
     }
 
     static int available(ResourcePort h,NBTTagCompound box,RouteFilter.Target rule,int max){
@@ -66,26 +67,27 @@ final class BulkPort implements Dispatch.Port<NBTTagCompound> {
 
     @Override public NBTTagCompound peek(int limit){
         Set<String> ids=new LinkedHashSet<>();
-        if(source.lane!=null)ids.addAll(source.lane.bank.allowedIds(source.medium));
-        if(sink.lane!=null)ids.addAll(sink.lane.bank.allowedIds(source.medium));
+        ids.addAll(source.lane.bank.allowedIds(source.medium));
+        ids.addAll(sink.lane.bank.allowedIds(source.medium));
         if(!source.resource.isEmpty())ids.add(source.resource);
         if(!sink.resource.isEmpty())ids.add(sink.resource);
         selected=from.peek(limit,offer->{
-            if(!allowed(offer))return false;
-            ResourcePort narrowed=from.restrictSlots(rule(source,offer).slots());
-            return narrowed!=null&&available(narrowed,offer,rule(source,offer),limit)>0&&space(offer,limit)>0;
+            preflight=space(offer,limit);
+            return preflight>=Math.max(1,source.batch());
         },List.copyOf(ids));
         return selected;
     }
     @Override public int space(NBTTagCompound offer,int limit){
+        if(offer==selected)return Math.min(limit,preflight);
         if(!allowed(offer))return 0;
         ResourcePort to=destination(offer);
         if(to==null)return 0;
-        if(source.bulk.isEmpty()&&from!=null){
-            ResourcePort selectedFrom=from.restrictSlots(rule(source,offer).slots());
+        if(!source.hasBulk()&&from!=null){
+            var rule=rule(source,offer);
+            ResourcePort selectedFrom=from.restrictSlots(rule.slots());
             if(selectedFrom==null)return 0;
-            limit=Math.min(limit,available(selectedFrom,offer,rule(source,offer),limit));
-            limit=Math.min(limit,selectedFrom.exactPreview(offer,limit));
+            limit=available(selectedFrom,offer,rule,Math.min(limit,count(offer)));
+            if(selectedFrom!=from)limit=selectedFrom.exactPreview(offer,limit);
         }
         return to.space(offer,capacity(to,offer,rule(sink,offer),limit));
     }
@@ -93,7 +95,12 @@ final class BulkPort implements Dispatch.Port<NBTTagCompound> {
         if(!source.live()||!sink.live()||selected.isEmpty())return new NBTTagCompound();
         ResourcePort h=from.restrictSlots(rule(source,selected).slots());
         if(h==null)return new NBTTagCompound();
-        return h.takeExact(selected,available(h,selected,rule(source,selected),limit));
+        NBTTagCompound actual=h.takeExact(selected,available(h,selected,rule(source,selected),limit));
+        if(!actual.isEmpty()&&!matches(selected,actual)){
+            source.quarantine(actual);
+            throw new IllegalStateException("Source changed resource during withdrawal");
+        }
+        return actual;
     }
     @Override public NBTTagCompound send(NBTTagCompound offer){
         if(!source.live()||!sink.live()||!allowed(offer))return offer;
@@ -106,5 +113,5 @@ final class BulkPort implements Dispatch.Port<NBTTagCompound> {
     }
     @Override public boolean matches(NBTTagCompound a,NBTTagCompound b){return ResourcePort.sameParcelKey(source.medium,a,b);}
     @Override public int count(NBTTagCompound n){return ResourcePort.parcelCount(source.medium,n);}
-    @Override public void retain(NBTTagCompound box){source.bulk=box.copy();source.save();}
+    @Override public void retain(NBTTagCompound box){source.bulk=box.isEmpty()?null:box;source.save();}
 }

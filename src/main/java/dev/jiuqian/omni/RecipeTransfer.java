@@ -18,7 +18,7 @@ final class RecipeTransfer {
                         RouteFilter.Target a,RouteFilter.Target b,IItemHandler sourceItem,IItemHandler sinkItem,
                         ResourcePort sourceFluid,ResourcePort sinkFluid) {
         boolean readySource(){return source.live()&&source.targetTile()==srcTile;}
-        boolean readySink(){return sink.live()&&sink.targetTile()==dstTile&&source.canReach(sink)&&sink.signal();}
+        boolean readySink(){return sink.live()&&sink.targetTile()==dstTile&&source.canReach(sink);}
         boolean item(){return need.kind()==0;}
     }
     private record Choice(Matrix.Lane lane,int sets) {}
@@ -32,12 +32,14 @@ final class RecipeTransfer {
             if(!ledger.active()){
                 Choice candidate=null;
                 List<Relay> receivers=driver.recipients();
-                for(int i=0;i<Math.min(receivers.size(),8)&&candidate==null;i++){
+                int attempts=driver.attempts(receivers);
+                for(int i=0;i<attempts&&candidate==null;i++){
                     Relay peer=receivers.get(i);
-                    if(peer.lane!=null)candidate=plan(lane,peer.lane);
+                    candidate=plan(lane,peer.lane);
                 }
-                if(candidate==null){note(lane,spec.blocking?"blocking":"recipe_wait");return;}
+                if(candidate==null){driver.blocked(receivers,attempts);note(lane,spec.blocking?"blocking":"recipe_wait");return;}
                 Matrix.Lane sink=candidate.lane;
+                driver.selected(sink.peers[driver.medium]);
                 ledger.begin(sink.peers[driver.medium].mount.matrix.id(),sink.index,candidate.sets,spec.needs.size());
                 driver.save();
             }
@@ -64,7 +66,10 @@ final class RecipeTransfer {
                 Path p=paths.get(i);int kind=p.need.kind();
                 int moved=deliver(p,Math.min(budget[kind],ledger.held(i)),ledger,i);
                 budget[kind]-=moved;
-                if(moved>0){lane.count(kind,moved);sink.count(kind,moved);}
+                if(moved>0){
+                    var accepted=java.math.BigInteger.valueOf(moved);
+                    lane.count(kind,accepted);sink.count(kind,accepted);
+                }
             }
             for(int i=0;i<paths.size();i++)if(ledger.held(i)>0)return;
             ledger.clear();driver.save();
@@ -88,11 +93,20 @@ final class RecipeTransfer {
             if(n.kind()==0){
                 IItemHandler h=source.endpointFor(host,source.accessFace(),n.item());
                 if(h==null)continue;
-                for(int slot:ItemPort.slots(h,lane.bank.target(n.item()))){
+                int[] slots=ItemPort.slots(h,lane.bank.target(n.item()));
+                if(source.ae&&h instanceof AeBridge bridge&&slots.length>0){
+                    l.armed=true;source.save();
+                    int got=bridge.commitWhole(n.item(),want,true);
+                    if(got>0)source.recipeProgress();
+                    l.shipped[i]+=got;budget[n.kind()]-=got;l.armed=false;source.save();
+                    continue;
+                }
+                for(int slot:ItemPort.insertionOrder(h,n.item(),slots)){
                     int offer=Math.min(want,n.item().getMaxStackSize());
                     if(offer<=0||source.targetTile()!=host)break;
                     l.armed=true;source.save();
                     int got=ItemPort.accepted(n.item(),offer,h.insertItem(slot,ItemPort.stackOf(n.item(),offer),false));
+                    if(got>0)source.recipeProgress();
                     l.shipped[i]+=got;want-=got;budget[n.kind()]-=got;l.armed=false;source.save();
                 }
             }else{
@@ -103,6 +117,7 @@ final class RecipeTransfer {
                 NBTTagCompound out=h.send(key,want);
                 int sent=want-h.count(out);
                 if(sent<0||(!out.isEmpty()&&!h.matches(key,out)))throw new IllegalStateException("Invalid recovery reply");
+                if(sent>0)source.recipeProgress();
                 l.shipped[i]+=sent;budget[n.kind()]-=sent;l.armed=false;source.save();
             }
         }
@@ -111,7 +126,7 @@ final class RecipeTransfer {
     }
 
     private static void note(Matrix.Lane lane,String state){
-        for(int k=0;k<2;k++)if(lane.recipe.uses(k))lane.note(k,0,state);
+        for(int k=0;k<2;k++)if(lane.recipe.uses(k))lane.note(k,state);
     }
 
     private static Choice plan(Matrix.Lane source,Matrix.Lane sink){
@@ -125,14 +140,15 @@ final class RecipeTransfer {
                 if(total>0)aim=Math.min(aim,Math.max(1,source.limit(kind)/total));
             }
         }
-        if(source.recipe.sets>0)return canStage(paths,aim,source.recipe.blocking)?new Choice(sink,aim):null;
-        int lo=1,hi=aim,possible=0;
+        if(canStage(paths,aim,source.recipe.blocking))return new Choice(sink,aim);
+        if(source.recipe.sets>0||aim==1||!canStage(paths,1,source.recipe.blocking))return null;
+        int lo=2,hi=aim-1,possible=1;
         while(lo<=hi){
             int trial=(lo+hi)>>>1;
             if(canStage(paths,trial,source.recipe.blocking)){possible=trial;lo=trial+1;}
             else hi=trial-1;
         }
-        return possible==0?null:new Choice(sink,possible);
+        return new Choice(sink,possible);
     }
 
     private static List<Path> paths(Matrix.Lane source,Matrix.Lane sink,boolean sending){
@@ -215,15 +231,16 @@ final class RecipeTransfer {
     private static boolean previewItems(Path p,ItemStack key,int qty,BitSet reserved){
         boolean aeSrc=p.source.ae&&p.sourceItem instanceof AeBridge,aeDst=p.sink.ae&&p.sinkItem instanceof AeBridge;
         int took=0;
-        if(aeSrc&&ItemPort.slots(p.sourceItem,p.a).length>0)
+        if(aeSrc){
+            if(ItemPort.slots(p.sourceItem,p.a).length==0)return false;
             took=((AeBridge)p.sourceItem).previewWhole(key,qty,false);
-        for(int slot:ItemPort.slots(p.sourceItem,p.a)){
+        }else for(int slot:ItemPort.slots(p.sourceItem,p.a)){
             int want=Math.min(key.getMaxStackSize(),qty-took);
             if(want<=0)break;
             ItemStack candidate=p.sourceItem.extractItem(slot,want,true);
             if(ItemPort.equal(key,candidate))took+=Math.min(want,candidate.getCount());
         }
-        if(took<qty&&(!aeSrc||took==0||ItemPort.stock(p.sourceItem,key,p.a)<qty))return false;
+        if(took<qty)return false;
         if(aeDst)return ItemPort.slots(p.sinkItem,p.b).length>0
                 &&((AeBridge)p.sinkItem).previewWhole(key,qty,true)>=qty;
         int would=0;
@@ -243,6 +260,7 @@ final class RecipeTransfer {
 
     private static void arm(Path p,RecipeLedger journal){journal.armed=true;p.source.save();}
     private static void ack(Path p,RecipeLedger journal,int index,int amount,boolean intake){
+        if(amount>0)p.source.recipeProgress();
         if(intake)journal.gathered[index]+=amount;else journal.shipped[index]+=amount;
         journal.armed=false;p.source.save();
     }
@@ -252,7 +270,17 @@ final class RecipeTransfer {
         if(p.item()){
             ItemStack key=p.need.item();
             int goal=ItemPort.available(p.sourceItem,key,p.a,limit),total=0;
-            for(int slot:ItemPort.slots(p.sourceItem,p.a)){
+            int[] slots=ItemPort.slots(p.sourceItem,p.a);
+            if(goal<=0||slots.length==0)return 0;
+            if(p.source.ae&&p.sourceItem instanceof AeBridge bridge){
+                int preview=bridge.previewWhole(key,goal,false);
+                if(preview<=0||!p.readySource()||!p.readySink())return 0;
+                arm(p,journal);
+                int received=bridge.commitWhole(key,preview,false);
+                ack(p,journal,index,received,true);
+                return received;
+            }
+            for(int slot:slots){
                 int want=Math.min(key.getMaxStackSize(),goal-total);
                 if(want<=0||!p.readySource()||!p.readySink())break;
                 ItemStack peek=p.sourceItem.extractItem(slot,want,true);
@@ -284,12 +312,20 @@ final class RecipeTransfer {
             ItemStack key=p.need.item();
             int goal=ItemPort.capacity(p.sinkItem,key,p.b,limit),actual=0;
             int[] slots=ItemPort.slots(p.sinkItem,p.b);
-            for(int i=0;i<slots.length;i++){
+            if(goal<=0||slots.length==0)return 0;
+            if(p.sink.ae&&p.sinkItem instanceof AeBridge bridge){
+                arm(p,journal);
+                int sent=bridge.commitWhole(key,goal,true);
+                ack(p,journal,index,sent,false);
+                return sent;
+            }
+            int[] ordered=ItemPort.insertionOrder(p.sinkItem,key,slots);
+            for(int i=0;i<ordered.length;i++){
                 int left=goal-actual;
-                int amount=Math.min(key.getMaxStackSize(),p.b.split()?(left+slots.length-i-1)/(slots.length-i):left);
+                int amount=Math.min(key.getMaxStackSize(),p.b.split()?(left+ordered.length-i-1)/(ordered.length-i):left);
                 if(amount<=0||!p.readySink())break;
                 arm(p,journal);
-                ItemStack rest=p.sinkItem.insertItem(slots[i],ItemPort.stackOf(key,amount),false);
+                ItemStack rest=p.sinkItem.insertItem(ordered[i],ItemPort.stackOf(key,amount),false);
                 int moved=ItemPort.accepted(key,amount,rest);
                 ack(p,journal,index,moved,false);actual+=moved;
             }

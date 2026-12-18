@@ -1,6 +1,5 @@
 package dev.jiuqian.omni;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import net.minecraft.nbt.*;
 import net.minecraft.world.WorldServer;
@@ -12,7 +11,6 @@ public final class NetworkBook extends WorldSavedData {
     private static final UUID ZERO = new UUID(0,0);
     private final Map<UUID,Entry> entries = new HashMap<>();
     record Point(UUID network,int lane) {}
-    public record RackView(UUID id,UUID first,UUID second,int[] lanesA,int[] lanesB) {}
     private record BridgeKey(UUID node,int lane) {}
     private record Bridge(UUID owner,Point from,Point to) {}
     private final Map<BridgeKey,Bridge> bridges = new HashMap<>();
@@ -40,20 +38,6 @@ public final class NetworkBook extends WorldSavedData {
         return name != null && name.length() >= min && name.length() <= max
                 && name.chars().noneMatch(c -> Character.isISOControl(c) || c == '§')
                 && (name.isEmpty() || !name.isBlank());
-    }
-
-    static UUID oldId(UUID owner,String line) {
-        if (owner == null || !Policy.valid(line)) return null;
-        return UUID.nameUUIDFromBytes(("omnilogistics:v2:" + owner + "/" + line).getBytes(StandardCharsets.UTF_8));
-    }
-
-    UUID migrate(UUID owner,String line) {
-        UUID id = oldId(owner,line);
-        if (id != null && !entries.containsKey(id)) {
-            entries.put(id,initial(id,owner,line));
-            markDirty();
-        }
-        return id;
     }
 
     private Entry initial(UUID id,UUID owner,String name) {
@@ -124,27 +108,6 @@ public final class NetworkBook extends WorldSavedData {
     boolean owns(UUID net,UUID user) {
         Entry e=entry(net);
         return e!=null && e.owner.equals(user);
-    }
-
-    /** Compute only direct physically loaded edges. Never call this again on the result. */
-    Set<Point> rackLinks(Point source) {
-        Set<Point> next=new LinkedHashSet<>();
-        for(BridgeRack.Tile rack:BridgeRack.loaded()){
-            if(!rack.active())continue;
-            RackView info=rack.view();
-            UUID a=info.first(),b=info.second();
-            if(a.equals(b)||!owns(a,rack.owner())||!owns(b,rack.owner()))continue;
-            boolean forward=source.network.equals(a),back=source.network.equals(b);
-            if(!forward&&!back)continue;
-            for(int n=0;n<3;n++){
-                int x=info.lanesA()[n],y=info.lanesB()[n];
-                if(x<0||x>=9||y<0||y>=9)continue;
-                if(forward&&source.lane==x)next.add(new Point(b,y));
-                if(back&&source.lane==y)next.add(new Point(a,x));
-                if(next.size()>=64)return next;
-            }
-        }
-        return next;
     }
 
     boolean setBridge(UUID node,int index,UUID owner,UUID primary,UUID secondary,int target) {

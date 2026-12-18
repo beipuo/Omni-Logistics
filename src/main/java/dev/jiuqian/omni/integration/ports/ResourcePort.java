@@ -6,8 +6,6 @@ import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.world.WorldServer;
 import net.minecraftforge.common.util.Constants.NBT;
-import net.minecraftforge.energy.CapabilityEnergy;
-import net.minecraftforge.energy.IEnergyStorage;
 import net.minecraftforge.fluids.FluidRegistry;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.capability.CapabilityFluidHandler;
@@ -61,11 +59,6 @@ public abstract class ResourcePort {
                 yield cap == null || tile.getCapability(cap, face) == null ? null
                         : fluid(() -> tile.getCapability(cap, face), live, selectedId);
             }
-            case ENERGY -> {
-                var cap = CapabilityEnergy.ENERGY;
-                yield cap == null || tile.getCapability(cap, face) == null ? null
-                        : energy(() -> tile.getCapability(cap, face), live);
-            }
             case GAS -> Loader.isModLoaded("mekanism") ? GasPort.open(tile, face, live, selectedId) : null;
             default -> null;
         };
@@ -91,6 +84,10 @@ public abstract class ResourcePort {
         // Preserve the actual returned key and amount even if a third-party source returns a different key.
         return observed(withdraw(requested, false, chosen), requested).copy();
     }
+
+    /** Read-only gas samples by native tank index, for the owner's filtered machine preview. */
+    public int visibleTanks(){return 0;}
+    public String gasInTank(int index){return "";}
 
     /** Unknown stock returns -1; callers with an upper/floor rule fail closed. */
     public int stock(NBTTagCompound parcel){return -1;}
@@ -200,6 +197,7 @@ public abstract class ResourcePort {
 
     private static ResourcePort fluid(Supplier<IFluidHandler> endpoint, BooleanSupplier live, String selectedId) {
         return new ResourcePort(FLUID, live) {
+            @Override Object storageIdentity(){return live.getAsBoolean()?endpoint.get():null;}
             @Override NBTTagCompound preview(int amount,java.util.function.Predicate<NBTTagCompound> desirable,
                                              java.util.List<String> suggested) {
                 NBTTagCompound ordinary=super.preview(amount,desirable,suggested);
@@ -287,24 +285,5 @@ public abstract class ResourcePort {
         var fluid = FluidRegistry.getFluid(parcel.getString("Id"));
         return fluid == null ? null : new FluidStack(fluid, amount,
                 parcel.hasKey("Tag") ? parcel.getCompoundTag("Tag").copy() : null);
-    }
-
-    private static ResourcePort energy(Supplier<IEnergyStorage> endpoint, BooleanSupplier live) {
-        return new ResourcePort(ENERGY, live) {
-            @Override public int stock(NBTTagCompound parcel){
-                IEnergyStorage h=live.getAsBoolean()?endpoint.get():null;
-                return h==null?-1:Math.max(0,h.getEnergyStored());
-            }
-            @Override NBTTagCompound withdraw(int amount, boolean simulate, NBTTagCompound chosen) {
-                IEnergyStorage handler = endpoint.get();
-                int got = handler != null && handler.canExtract() ? checked(handler.extractEnergy(amount, simulate), amount) : 0;
-                return got == 0 ? empty() : makeParcel(ENERGY, null, got, null);
-            }
-
-            @Override int deposit(NBTTagCompound parcel, int amount, boolean simulate) {
-                IEnergyStorage handler = endpoint.get();
-                return handler != null && handler.canReceive() ? handler.receiveEnergy(amount, simulate) : 0;
-            }
-        };
     }
 }

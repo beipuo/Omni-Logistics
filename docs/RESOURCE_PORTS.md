@@ -1,23 +1,29 @@
-# Nova 工业资源端口
+# 传输调度和资源端口
 
-本轮新增的资源模式只接整合包已经提供的原生接口：Forge 流体与 FE、Mekanism CE 气体、AE2S 流体。不装新模组，不接 Mana、Heat 或 Soul，也不把不同资源互相转换。所有 API 以整合包现有 JAR 的公共签名核验，使用本地 Cleanroom 0.6.13-alpha 开发映射和 GraalVM 25 编译。
+## 服务端调度
 
-| 资源 | 接口与限制 |
+调度参照 Logistics Networks 的同步执行、按期唤醒、失败退避和成功恢复逻辑。1.12.2 设备读写统一在服务端主线程执行。
+
+- 物流节点按网络 UUID、频道和资源类型加入路线。接收端变化在同一轮合并排序。服务器使用 256 格时间轮，首轮按位置、频道和资源错峰。没有接收者的发送端停止计时，连接变化后重新排程。卸载时解绑，撤销网络权限后重建相关索引。
+- 按配置间隔尝试。失败后退避倍率为 1.3，普通资源退避上限 40 tick，能量为 5 tick。成功后将退避值除以 3。实际间隔始终至少等于配置的发送间隔，所有资源都遵守升级等级规定的最低间隔。
+- 每页最多 64 个候选，常规分配和整组预检每次最多尝试八个，未命中的下一轮继续向后。均分可在一轮内访问整页。普通资源每轮最多执行 128 次分批转移，防止创造来源和无限接收端占满服务器主线程。
+- 物品优先使用已指定的精确键。普通库存分段寻货，合并同种物品的多槽预检。写入接收端时先遍历可用的同类堆叠，再使用空槽，避免同一物品被无谓拆到多个格子；明确选择「均分」时才按选定槽位分摊。每轮复用来源视图和索引缓冲，完成后清除设备与能力引用。对超过 512 格的普通库存，未指定槽位时滚动扫描。需要精确全量库存的规则遇到无法可靠统计的大型接口时停止该规则，可用明确槽位缩小范围。
+- 实际收发量按秒汇总，保留最近 120 秒。扳手统计页按选择的 30、60 或 120 秒窗口汇总当前页，只计算接收端已确认的量。连接箭头表示可配置的方向，未承诺库存或可用空间。
+
+## 接口和单位
+
+| 资源 | 接口与边界 |
 | --- | --- |
-| Forge 流体 | `FLUID_HANDLER_CAPABILITY`。未指定流体时用 `drain(int,false)` 预览；指定流体时按注册名查找槽内变体，以带完整 NBT 的精确样品模拟。提交用 `drain(FluidStack,true)` 指定注册名及完整 NBT；`fill` 按实收量结算。 |
-| FE | `CapabilityEnergy.ENERGY`；`IEnergyStorage.extractEnergy/receiveEnergy` 的布尔值为 simulate，和流体的 doTransfer 相反；只使用 FE 的整数单位。 |
-| Mek CE 气体 | 实装 `Mekanism-CE-Unofficial-All-10.0.5.222.jar`，mod id `mekanism`，SHA-256 `932d06d5a8b557d1a7fa787dca05a6bb952beb043398bb3ee5117d7e721d91ca`。由 `Capabilities.GAS_HANDLER_CAPABILITY` 取得 `IGasHandler`，使用气体注册名筛选和持久化，指定气体时不预览普通抽气；只有 `IExtendedGasHandler` 或 `ISidedGasHandler` 能按指定气体提交提取，旧版只实现 `IGasHandler` 的端口仅支持接收。 |
-| AE2S 流体 | 实装 1.2.0 的 `AEFluidKey` 和 `StorageHelper.poweredInsert/poweredExtraction`。输入 Forge 流体注册名，仅支持无标签的精确键，单位 mB；不使用通用 Forge 流体能力代替 AE 网格。复用 AE2S 的主线程、活动节点、同放置人 UUID、同网格检查。 |
+| 物品 | Forge `IItemHandler`，以元数据、标签和能力兼容性核对实取物品。每次实际提交使用合法堆叠，按返回的剩余物品结算。 |
+| 流体 | Forge `IFluidHandler`，以注册名和完整 NBT 锁定候选，正式抽取使用带键的 `drain`，按 `fill` 返回值结算。通用流体接口无法可靠指定罐号。 |
+| 能量 | Forge `IEnergyStorage` 的 `extractEnergy` 与 `receiveEnergy`，界面按 RF 展示，数量直接使用 FE 整数。 |
+| 气体 | Mekanism CE 10.0.5.222 的 `GAS_HANDLER_CAPABILITY`。按注册名筛选。提取及指定气槽要求扩展或分面接口，仅有基础 `IGasHandler` 的设备可接收。 |
+| ME | [AE2 Supergiant](AE2S.md) 的精确物品和无标签流体键。活动节点、归属、同网与能量检查在服务端执行。 |
 
-## 数量与身份
+## 暂存和恢复
 
-资源记录由介质 `Type` 和正整数 `Amount` 组成，流体/气体还包括 `Id`，Forge 流体会额外复制存在的 `Tag`。不能把未知注册名当作空记录：注册缺失时不接收、不转换，记录由中继保管。预览值不是承诺；提交按实收/实取核算。按单次额度投递时，只从余额减去实际接收量，未尝试发送的部分也留在原记录。每次操作前重新获取同一侧能力，方块、区块或网格不可用时停止操作。两个资源端口之间没有共同事务；第三方能力若在抛错前已改动状态，只能停机人工核对，不自动重放。能力暴露也不保证外部领地插件允许远程操作。
+每一笔先预检再实际提取，提取所得由发送节点暂存。写入仅扣减真实确认量。能量以独立整数余额结算。流体和气体记录包括介质、正数数量和注册名，Forge 流体保留原有标签。ME 原生批次把单个键与长整数数量分开保存。
 
-## 原始来源
+整组配方分别记录归集和投递量，首次成功预检后固定目标。退回只涉及尚未送出的已确认余额。宿主被替换、某端卸载或失去权限时不会强行操作。未知资源或写入结果不明确的记录保留在节点中。第三方能力不存在统一的跨设备事务保证，异常断电或外部设备写入后抛错可能需要人工核对。
 
-- [Forge 1.12.x IFluidHandler](https://github.com/MinecraftForge/MinecraftForge/blob/1.12.x/src/main/java/net/minecraftforge/fluids/capability/IFluidHandler.java)
-- [Forge 1.12.x IEnergyStorage](https://github.com/MinecraftForge/MinecraftForge/blob/1.12.x/src/main/java/net/minecraftforge/energy/IEnergyStorage.java)
-- [Mekanism CE Unofficial 发布页](https://www.curseforge.com/minecraft/mc-mods/mekanism-ce-unofficial)
-- [Supergiant API](https://github.com/FormlessDragon/Applied-Energistics-2-Supergiant/blob/main/API_CN.md)
-
-新适配代码独立编写，没有引用其他物流产品素材、文档、源码或字节码。没有启动游戏、安装 JAR 或修改存档。实际不同侧配置、跨端断开恢复与专服运行仍未做实机验证。
+这里描述的是代码中的调度和边界。没有启动客户端、专服或吞吐基准，不能据此推定与其他版本的 LN 具有相同的实测性能。

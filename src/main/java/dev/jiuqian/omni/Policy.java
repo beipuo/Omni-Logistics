@@ -1,26 +1,37 @@
 package dev.jiuqian.omni;
 
-import java.util.UUID;
-import java.util.regex.Pattern;
+import java.math.BigInteger;
 
-/** Decisions made by the server. Only a non-blank valid name can activate a route. */
+/** Limits are relative to the base node, never cumulative across a crafting chain. */
 final class Policy {
-    private static final Pattern NAME = Pattern.compile("[a-z0-9_.-]{1,24}");
+    static final int MAX_DELAY=200, DIGITS=256;
+    static final BigInteger AUTO_CREATIVE=BigInteger.TEN.pow(DIGITS).subtract(BigInteger.ONE);
+    private static final BigInteger MAX_CALL=BigInteger.valueOf(Integer.MAX_VALUE);
+    private static final int[] BASE={64,6400,10000,6400};
 
-    static boolean valid(String name) { return name != null && NAME.matcher(name).matches(); }
-
-    static boolean linked(UUID a, UUID b, String from, String to, boolean sameWorld,
-                          boolean fromAcross, boolean toAcross) {
-        return a != null && a.equals(b) && valid(from) && from.equals(to)
-                && (sameWorld || (fromAcross && toAcross));
+    static int base(int medium){
+        if(medium<0||medium>=BASE.length)throw new IllegalArgumentException("medium");
+        return BASE[medium];
     }
 
-    static int cap(int chips) { return 4 << Math.max(0, Math.min(4, chips)); }
-    static int rate(int medium, int chips) { return medium == 0 ? cap(chips) : bulkCap(medium,chips); }
-    static int bulkCap(int medium, int chips) {
-        int base = medium == 2 ? 1000 : 250;
-        return base << Math.max(0,Math.min(4,chips));
+    static BigInteger capacity(int medium,Upgrade tier){
+        return tier==Upgrade.CREATIVE?AUTO_CREATIVE:BigInteger.valueOf((long)BASE[medium]*tier.multiplier);
     }
+
+    static BigInteger parse(String value){
+        if(value.isEmpty()||value.length()>DIGITS||!value.chars().allMatch(c->c>='0'&&c<='9'))
+            throw new NumberFormatException("Expected unsigned decimal capacity");
+        return new BigInteger(value);
+    }
+
+    static BigInteger limit(int medium,Upgrade tier,BigInteger requested){
+        BigInteger max=capacity(medium,tier);
+        return requested.signum()==0?max:requested.min(max);
+    }
+
+    // Forge handler arguments are signed int. Only narrow a bounded slice, never the channel budget.
+    static int slice(BigInteger budget){return budget.min(MAX_CALL).intValueExact();}
+    static long nativeSlice(BigInteger budget){return budget.bitLength()>63?Long.MAX_VALUE:budget.longValueExact();}
     static boolean validResource(String name) {
         return name != null && name.length() <= 96 && name.matches("[a-zA-Z0-9_.:/-]+");
     }

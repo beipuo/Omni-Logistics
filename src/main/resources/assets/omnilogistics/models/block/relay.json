@@ -1,8 +1,0 @@
-{
-  "parent": "block/cube_bottom_top",
-  "textures": {
-    "side": "omnilogistics:blocks/relay_side",
-    "top": "omnilogistics:blocks/relay_top",
-    "bottom": "omnilogistics:blocks/relay_bottom"
-  }
-}

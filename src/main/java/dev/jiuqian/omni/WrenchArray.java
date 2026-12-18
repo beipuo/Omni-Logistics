@@ -18,7 +18,7 @@ final class WrenchArray {
 
     static void use(EntityPlayerMP player, ItemStack wrench, BlockPos pos, EnumFacing face) {
         WorldServer world = player.getServerWorld();
-        NBTTagCompound settings = wrench.getOrCreateSubCompound("OmniWrench");
+        NBTTagCompound settings = wrench.getOrCreateSubCompound(WrenchItem.DATA);
         NBTTagCompound array = settings.getCompoundTag("Array");
         if (!array.hasUniqueId("Owner") || !player.getUniqueID().equals(array.getUniqueId("Owner"))
                 || array.getInteger("Dim") != world.provider.getDimension()) {
@@ -43,22 +43,33 @@ final class WrenchArray {
             return;
         }
 
+        NodeTemplate plan=settings.getBoolean("UseTemplate")?NodeTemplate.read(player):null;
+        if(settings.getBoolean("UseTemplate")&&plan==null){
+            WrenchItem.message(player,"omni.wrench.no_template");return;
+        }
         int failures = renderAndCheck(player, points, face);
         boolean creative = player.capabilities.isCreativeMode;
-        int carried = creative ? points.size() : carried(player);
+        int carried = creative ? points.size() : NodeTemplate.count(player,Omni.clip);
         int shortfall = Math.max(0, points.size() - carried);
         ItemStack clip = new ItemStack(Omni.clip);
         int meReady = shortfall > 0 ? WrenchItem.pull(player, wrench, clip, shortfall, true) : 0;
         boolean confirmed = array.hasKey("Last", 4) && array.getLong("Last") == pos.toLong();
         array.setLong("Last", pos.toLong());
+        if(plan!=null&&plan.tier()!=Upgrade.BASE){
+            int missing=NodeTemplate.missing(player,plan.tier().item(),points.size());
+            if(missing>0){
+                array.removeTag("Last");
+                WrenchItem.message(player,"omni.wrench.missing",missing,plan.tier().stack().getDisplayName());
+                return;
+            }
+        }
         if (!confirmed || failures > 0) {
             WrenchItem.message(player, "omni.wrench.array_preview", points.size(), failures,
                     Math.min(carried, points.size()), meReady, Math.max(0, shortfall - meReady));
             return;
         }
         if (shortfall > meReady) {
-            WrenchItem.request(player, wrench, clip, shortfall - meReady);
-            WrenchItem.message(player, "omni.wrench.array_short", shortfall - meReady);
+            WrenchItem.request(player, wrench, clip, shortfall);
             return;
         }
 
@@ -67,7 +78,7 @@ final class WrenchArray {
         List<Clip> installed = new ArrayList<>(points.size());
         try {
             if (!creative) {
-                material = take(player, points.size());
+                material = NodeTemplate.take(player, Omni.clip, points.size());
                 int missing = points.size() - material;
                 if (missing > 0) material += WrenchItem.pull(player, wrench, clip, missing, false);
                 if (material != points.size()) return;
@@ -78,6 +89,7 @@ final class WrenchArray {
                 if (part == null) return;
                 installed.add(part);
             }
+            if(plan!=null&&!plan.paste(player,installed.stream().map(c->c.matrix).toList(),false))return;
             accepted = true;
             settings.removeTag("Array");
             WrenchItem.message(player, "omni.wrench.array_done", installed.size());
@@ -128,28 +140,5 @@ final class WrenchArray {
     static boolean plainClip(ItemStack stack) {
         return !stack.isEmpty() && stack.getItem() == Omni.clip && stack.getItemDamage() == 0
                 && !stack.hasTagCompound();
-    }
-
-    private static int carried(EntityPlayerMP p) {
-        int total = plainClip(p.getHeldItemOffhand()) ? p.getHeldItemOffhand().getCount() : 0;
-        for (ItemStack stack : p.inventory.mainInventory) if (plainClip(stack)) total += Math.min(64, stack.getCount());
-        return total;
-    }
-
-    private static int take(EntityPlayerMP p, int limit) {
-        int consumed = take(p.getHeldItemOffhand(),limit);
-        for (ItemStack stack : p.inventory.mainInventory) {
-            if (consumed >= limit) break;
-            consumed += take(stack,limit-consumed);
-        }
-        p.inventory.markDirty();
-        return consumed;
-    }
-
-    private static int take(ItemStack stack, int max) {
-        if (!plainClip(stack) || max <= 0) return 0;
-        int n = Math.min(max, stack.getCount());
-        stack.shrink(n);
-        return n;
     }
 }

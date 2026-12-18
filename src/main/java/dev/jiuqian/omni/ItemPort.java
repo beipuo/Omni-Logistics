@@ -11,13 +11,129 @@ import net.minecraftforge.fml.common.Loader;
 /** Simulate before committing, recheck stock and acknowledge each real partial write. */
 final class ItemPort implements Dispatch.Port<ItemStack> {
     static final int REASONABLE_SLOTS=512;
+    private static final int[][] ranges=new int[REASONABLE_SLOTS+1][];
+    private static final int[] EMPTY_SLOTS=new int[0];
+
+    // Shared read-only iteration order. No capability or stack lives beyond an operation.
+    private static int[] sequential(int size){
+        int n=Math.min(size,REASONABLE_SLOTS);
+        if(ranges[n]==null){
+            int[] ids=new int[n];
+            for(int i=0;i<n;i++)ids[i]=i;
+            ranges[n]=ids;
+        }
+        return ranges[n];
+    }
     private final Relay from,to;
     private final TileEntity sourceTile,destTile;
     private final IItemHandler src;
     private ItemStack selected=ItemStack.EMPTY;
     private int selectedOffset;
+    private final Window window;
 
-    ItemPort(Relay from,Relay to,TileEntity sourceTile,TileEntity destTile,IItemHandler src) {
+    /** Main-thread view used only during a single export, cleared before returning to the wheel. */
+    static final class Sweep {
+        private TileEntity tile;
+        private IItemHandler handler;
+        private boolean absent;
+        final Window window=new Window();
+
+        IItemHandler source(Relay relay,TileEntity current){
+            if(current==null)return null;
+            if(tile!=current){
+                tile=current;
+                if(relay.ae&&relay.sample.isEmpty())relay.cursor=0;
+                handler=relay.endpoint(current);
+                absent=handler==null||handler.getSlots()==0;
+            }
+            return handler;
+        }
+        boolean absent(){return absent;}
+        void clear(){
+            tile=null;handler=null;absent=false;window.reset();
+        }
+    }
+
+    /** A preflight can cover several legal stacks. Only one stack is ever in escrow. */
+    static final class Window {
+        ItemStack key=ItemStack.EMPTY;
+        int remaining;
+        boolean limited;
+        int origin;
+        final ItemStack[] rejected=new ItemStack[8];
+        final SlotPage sourceSlots=new SlotPage(),destSlots=new SlotPage();
+        final InsertOrder insertion=new InsertOrder();
+        boolean seen(ItemStack key,int count){
+            for(int i=0;i<count;i++)if(equal(key,rejected[i]))return true;
+            return false;
+        }
+        void reset(){
+            key=ItemStack.EMPTY;remaining=origin=0;limited=false;
+            Arrays.fill(rejected,null);
+            insertion.reset();
+        }
+        void accept(int moved){remaining=Math.max(0,remaining-moved);}
+    }
+
+    /** Stable order within the allowed slots. Defer empty slots until every existing stack
+     * has had a chance to accept the item. Only slot numbers survive the simulation. */
+    static final class InsertOrder {
+        private int[] slots=EMPTY_SLOTS,ordered=EMPTY_SLOTS;
+        private int scan,matches,empty,rotation;
+        private boolean direct;
+        private ItemStack key=ItemStack.EMPTY;
+
+        void begin(int[] allowed,boolean split,int cursor,ItemStack sample){
+            slots=allowed;
+            key=sample.copy();
+            scan=matches=empty=0;
+            direct=split||slots.length<=1;
+            rotation=split&&slots.length>0?Math.floorMod(cursor,slots.length):0;
+            if(!direct&&ordered.length<slots.length)ordered=new int[slots.length];
+        }
+
+        void reset(){slots=EMPTY_SLOTS;ordered=EMPTY_SLOTS;key=ItemStack.EMPTY;scan=matches=empty=0;}
+
+        boolean covers(int[] allowed,ItemStack sample){
+            return Arrays.equals(slots,allowed)&&equal(key,sample);
+        }
+
+        int slot(IItemHandler dst,ItemStack key,int index){
+            if(index>=slots.length)return -1;
+            if(direct)return slots[(rotation+index)%slots.length];
+            // Grow the two queues from opposite ends. An early match avoids scanning the rest.
+            while(index>=matches&&scan<slots.length){
+                int slot=slots[scan++];
+                ItemStack current=dst.getStackInSlot(slot);
+                if(current.isEmpty())ordered[slots.length-1-empty++]=slot;
+                else if(equal(key,current)&&current.getCount()<dst.getSlotLimit(slot))ordered[matches++]=slot;
+            }
+            if(index<matches)return ordered[index];
+            int offset=index-matches;
+            return offset<empty?ordered[slots.length-1-offset]:-1;
+        }
+    }
+
+    /** Large unsided inventories must not permanently hide everything beyond slot 511. */
+    private static final class SlotPage {
+        private int[] page;
+        private int start=-1,total;
+        int[] view(IItemHandler h,RouteFilter.Target rule,int cursor){
+            int size=h.getSlots();
+            if(!rule.unrestricted()||size<=REASONABLE_SLOTS)return slots(h,rule);
+            int base=Math.floorMod(cursor,size)/REASONABLE_SLOTS*REASONABLE_SLOTS;
+            if(start!=base||size!=total){
+                start=base;total=size;
+                int length=Math.min(REASONABLE_SLOTS,size-base);
+                if(page==null||page.length!=length)page=new int[length];
+                for(int i=0;i<length;i++)page[i]=base+i;
+            }
+            return page;
+        }
+    }
+
+    ItemPort(Relay from,Relay to,TileEntity sourceTile,TileEntity destTile,IItemHandler src,Window window) {
+        this.window=window;
         this.from=from;this.to=to;this.sourceTile=sourceTile;this.destTile=destTile;this.src=src;
     }
 
@@ -34,12 +150,14 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
     static int limit(int current,int limit){return limit<=0?current:Math.min(current,limit);}
 
     static int[] slots(IItemHandler port,RouteFilter.Target t) {
-        if(port==null)return new int[0];
+        if(port==null)return EMPTY_SLOTS;
         int size=Math.max(0,port.getSlots());
+        if(t.unrestricted())return sequential(size);
+        if(Loader.isModLoaded("ae2")&&AeBridge.virtualCatalogue(port))return EMPTY_SLOTS;
         int[] explicit=t.slots();
-        if(explicit.length>0&&Loader.isModLoaded("ae2")&&AeBridge.virtualCatalogue(port))return new int[0];
-        if(explicit.length==0)return java.util.stream.IntStream.range(0,Math.min(size,REASONABLE_SLOTS)).toArray();
-        return Arrays.stream(explicit).filter(i->i>=0&&i<size).distinct().toArray();
+        int n=0;
+        for(int slot:explicit)if(slot<size)explicit[n++]=slot;
+        return n==explicit.length?explicit:Arrays.copyOf(explicit,n);
     }
 
     static int stock(IItemHandler port,ItemStack key,RouteFilter.Target options){
@@ -78,8 +196,8 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
         }
         return max;
     }
-    private RouteFilter.Target sourceRule(ItemStack item){return from.lane==null?RouteFilter.Target.DEFAULT:from.lane.bank.target(item);}
-    private RouteFilter.Target destRule(ItemStack item){return to.lane==null?RouteFilter.Target.DEFAULT:to.lane.bank.target(item);}
+    private RouteFilter.Target sourceRule(ItemStack item){return from.lane.bank.target(item);}
+    private RouteFilter.Target destRule(ItemStack item){return to.lane.bank.target(item);}
     static RouteFilter.Target fallbackFace(RouteFilter.Target preferred,RouteFilter.Target fallback){
         return preferred.face()>=0||fallback.face()<0?preferred:new RouteFilter.Target(fallback.face(),preferred.slots(),
                 preferred.keep(),preferred.stock(),preferred.limit(),preferred.split());
@@ -95,46 +213,90 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
 
     @Override public ItemStack peek(int cap) {
         if(src==null)return ItemStack.EMPTY;
-        int size=Math.min(Math.max(0,src.getSlots()),REASONABLE_SLOTS);
-        List<ItemStack> candidates=new ArrayList<>();
-        for(int i=0;i<Math.min(size,64)&&candidates.size()<8;i++){
-            int ordinal=Math.floorMod(from.cursor++,size);
-            ItemStack sample=src.extractItem(ordinal,Math.max(1,Math.min(cap,64)),true);
-            if(!allowed(sample)||candidates.stream().anyMatch(s->equal(s,sample)))continue;
-            candidates.add(sample.copy());
-            RouteFilter.Target rule=sourceRule(sample);
-            int[] slots=slots(src,rule);
-            if(Arrays.stream(slots).noneMatch(s->s==ordinal))continue;
-            int max=available(src,sample,rule,Math.min(cap,sample.getMaxStackSize()));
-            if(max<=0)continue;
-            int found=0;
-            selectedOffset=ordinal;
-            for(int s:slots){
-                if(s!=ordinal&&!equal(sample,src.getStackInSlot(s)))continue;
-                ItemStack peek=src.extractItem(s,max-found,true);
-                if(equal(sample,peek))found+=Math.min(count(peek),max-found);
-                if(found>=max)break;
-            }
-            if(found>0){
-                ItemStack proposal=stackOf(sample,found);
-                if(space(proposal,found)>0){selected=proposal;return proposal;}
-            }
+        if(window.remaining>0){
+            int n=Math.min(Math.min(window.remaining,cap),window.key.getMaxStackSize());
+            selectedOffset=window.origin;
+            selected=stackOf(window.key,n);
+            return selected;
         }
+        int size=Math.max(0,src.getSlots());
+        boolean paged=from.ae&&AeBridge.virtualCatalogue(src);
+        int rejected=0;
+        boolean offered=false;
+        for(int i=0;i<Math.min(size,64)&&rejected<window.rejected.length;i++){
+            int ordinal=Math.floorMod(from.cursor++,size);
+            if(paged)from.nativeCursor++;
+            ItemStack sample=src.getStackInSlot(ordinal);
+            if(sample.isEmpty()||!from.matches(sample))continue;
+            offered=true;
+            if(!to.matches(sample)||window.seen(sample,rejected))continue;
+            RouteFilter.Target rule=sourceRule(sample);
+            int[] slots=window.sourceSlots.view(src,rule,ordinal);
+            if(!rule.unrestricted()){
+                boolean included=false;
+                for(int slot:slots)if(slot==ordinal){included=true;break;}
+                if(!included)continue;
+            }
+            window.rejected[rejected++]=sample;
+            int max=available(src,sample,rule,cap);
+            int minimum=Math.max(1,from.batch());
+            if(max<minimum)continue;
+            selectedOffset=window.origin=ordinal;
+            int stackSize=sample.getMaxStackSize();
+            int goal=Math.min(max,Math.max(minimum,(int)Math.min((long)stackSize*36,Integer.MAX_VALUE)));
+            int found=0;
+            if(from.ae){
+                var exact=from.endpointFor(sourceTile,from.accessFace(),sample);
+                if(exact instanceof AeBridge ae)found=ae.previewWhole(sample,goal,false);
+            }else{
+                int first=rule.unrestricted()?ordinal-slots[0]:0;
+                for(int j=0;j<slots.length;j++){
+                    int s=slots[(first+j)%slots.length];
+                    if(s!=ordinal&&!equal(sample,src.getStackInSlot(s)))continue;
+                    int ask=Math.min(stackSize,goal-found);
+                    ItemStack peek=src.extractItem(s,ask,true);
+                    if(equal(sample,peek))found+=Math.min(count(peek),ask);
+                    if(found>=goal)break;
+                }
+            }
+            if(found<minimum)continue;
+            int room=space(sample,found);
+            if(room<minimum)continue;
+            var target=destRule(sample);
+            window.limited=rule.limit()>0||target.limit()>0;
+            window.remaining=room;
+            window.key=sample.copy();
+            selected=stackOf(sample,Math.min(room,stackSize));
+            ready=true;
+            return selected;
+        }
+        if(!offered&&size<=64&&src==from.sweep.handler)from.sweep.absent=true;
         return ItemStack.EMPTY;
     }
 
+    private boolean ready;
     @Override public int space(ItemStack offer,int amount){
+        if(ready&&offer==selected)return Math.min(amount,window.remaining);
         if(!allowed(offer))return 0;
         IItemHandler dst=dest(offer);
         if(dst==null)return 0;
         RouteFilter.Target rule=destRule(offer);
         int room=capacity(dst,offer,rule,amount),accepted=0;
-        for(int slot:slots(dst,rule)){
-            int offerCount=room-accepted;
+        int[] indices=window.destSlots.view(dst,rule,to.cursor);
+        var order=window.insertion;
+        if(window.remaining==0||rule.split()||!order.covers(indices,offer))order.begin(indices,rule.split(),to.cursor,offer);
+        if(to.ae&&dst instanceof AeBridge ae)return indices.length==0?0:ae.previewWhole(offer,room,true);
+        for(int i=0;i<indices.length&&accepted<room;i++){
+            int slot=order.slot(dst,offer,i);
+            if(slot<0)break;
+            int offerCount=Math.min(offer.getMaxStackSize(),room-accepted);
             if(offerCount<=0)break;
             ItemStack rest=dst.insertItem(slot,stackOf(offer,offerCount),true);
             accepted+=accepted(offer,offerCount,rest);
         }
+        if((accepted==0||selected.isEmpty()&&from.pending.isEmpty()&&accepted<from.batch())
+                &&rule.unrestricted()&&dst.getSlots()>REASONABLE_SLOTS)
+            to.cursor=indices[indices.length-1]+1>=dst.getSlots()?0:indices[indices.length-1]+1;
         return accepted;
     }
 
@@ -142,17 +304,20 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
         if(selected.isEmpty()||!from.live()||!to.live()||from.targetTile()!=sourceTile||to.targetTile()!=destTile)return ItemStack.EMPTY;
         RouteFilter.Target rule=sourceRule(selected);
         int available=available(src,selected,rule,limit),done=0;
-        int[] list=slots(src,rule);
+        int[] list=window.sourceSlots.view(src,rule,selectedOffset);
         int start=0;
-        for(int i=0;i<list.length;i++)if(list[i]==selectedOffset){start=i;break;}
+        if(rule.unrestricted()&&list.length>0)start=Math.floorMod(selectedOffset-list[0],list.length);
+        else for(int i=0;i<list.length;i++)if(list[i]==selectedOffset){start=i;break;}
         for(int i=0;i<list.length&&done<available;i++){
-            if(from.targetTile()!=sourceTile||to.targetTile()!=destTile)break;
             int slot=list[(start+i)%list.length],want=available-done;
+            if(!from.ae&&!equal(selected,src.getStackInSlot(slot)))continue;
+            if(from.targetTile()!=sourceTile||to.targetTile()!=destTile)break;
             ItemStack actual=extract(src,slot,selected,want);
             if(actual.isEmpty())continue;
             if(!equal(selected,actual)||actual.getCount()>want){
                 from.quarantine(actual);throw new IllegalStateException("Unexpected extracted item");
             }
+            window.origin=slot;
             done+=actual.getCount();
             retain(stackOf(selected,done));
         }
@@ -172,18 +337,34 @@ final class ItemPort implements Dispatch.Port<ItemStack> {
         return attempted-countOf(rest);
     }
 
+    /** LN-style insertion order. Existing compatible stacks are always offered before
+     * empty slots. The returned array only contains the caller's allowed slot numbers. */
+    static int[] insertionOrder(IItemHandler dst,ItemStack key,int[] allowed){
+        int[] result=new int[allowed.length];int n=0;
+        for(int pass=0;pass<2;pass++)for(int slot:allowed){
+            ItemStack current=dst.getStackInSlot(slot);
+            if(pass==0){
+                int limit=Math.min(key.getMaxStackSize(),dst.getSlotLimit(slot));
+                if(current.isEmpty()||!equal(key,current)||current.getCount()>=limit)continue;
+            }else if(!current.isEmpty())continue;
+            result[n++]=slot;
+        }
+        return n==result.length?result:Arrays.copyOf(result,n);
+    }
+
     @Override public ItemStack send(ItemStack item){
         if(!from.live()||!allowed(item))return item;
         IItemHandler dst=dest(item);
         if(dst==null)return item;
         RouteFilter.Target rule=destRule(item);
         int left=count(item),room=capacity(dst,item,rule,left);
-        int[] list=slots(dst,rule);
-        int start=list.length==0?0:Math.floorMod(to.cursor++,list.length);
+        int[] list=window.destSlots.view(dst,rule,to.cursor);
+        var order=window.insertion;
+        if(rule.split()||!order.covers(list,item))order.begin(list,rule.split(),to.cursor,item);
         for(int i=0;i<list.length&&room>0;i++){
-            if(to.targetTile()!=destTile)break;
             int want=rule.split()?(room+list.length-i-1)/(list.length-i):room;
-            int slot=list[(start+i)%list.length];
+            int slot=order.slot(dst,item,i);
+            if(slot<0||to.targetTile()!=destTile)break;
             int moved=accepted(item,want,dst.insertItem(slot,stackOf(item,want),false));
             room-=moved;left-=moved;
             if(moved>0)retain(stackOf(item,left));

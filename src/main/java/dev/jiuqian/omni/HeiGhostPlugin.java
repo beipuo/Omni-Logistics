@@ -20,6 +20,8 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 public final class HeiGhostPlugin implements IModPlugin, IGhostIngredientHandler<ChannelFilters> {
     @Override public void register(IModRegistry registry) {
         // HEI needs the occupied screen bounds for plain GuiScreen as well as the targets.
+        registry.addGuiScreenHandler(MatrixPanel.class,p->new Bounds(MatrixPanel.class,p.panelArea(),p.width,p.height));
+        registry.addGhostIngredientHandler(MatrixPanel.class,new NodeGhost());
         registry.addGuiScreenHandler(ChannelFilters.class, p -> new Bounds(ChannelFilters.class, p.panelArea(), p.width, p.height));
         registry.addGhostIngredientHandler(ChannelFilters.class, this);
         registry.addGuiScreenHandler(RecipeEditor.class, p -> new Bounds(RecipeEditor.class, p.panelArea(), p.width, p.height));
@@ -59,6 +61,26 @@ public final class HeiGhostPlugin implements IModPlugin, IGhostIngredientHandler
     }
 
     @Override public void onComplete() {}
+
+    private static final class NodeGhost implements IGhostIngredientHandler<MatrixPanel> {
+        @Override public <I> List<Target<I>> getTargets(MatrixPanel panel,I ingredient,boolean start){
+            if(!supported(ingredient)||!panel.acceptsGhosts())return List.of();
+            List<Target<I>> targets=new ArrayList<>();
+            for(int i=0;i<RouteFilter.SIZE;i++){
+                int slot=i;
+                Rectangle area=panel.ghostArea(slot);
+                targets.add(new Target<I>(){
+                    @Override public Rectangle getArea(){return new Rectangle(area);}
+                    @Override public void accept(I value){
+                        if(supported(value)&&Minecraft.getMinecraft().currentScreen==panel
+                                &&panel.acceptsGhosts()&&area.equals(panel.ghostArea(slot)))panel.acceptGhost(slot,value);
+                    }
+                });
+            }
+            return List.copyOf(targets);
+        }
+        @Override public void onComplete(){}
+    }
 
     private static final class RecipeGhost implements IGhostIngredientHandler<RecipeEditor> {
         @Override public <I> List<Target<I>> getTargets(RecipeEditor editor,I ingredient,boolean start){

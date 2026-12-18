@@ -17,10 +17,10 @@ final class AeTransfer {
 
     @FunctionalInterface
     interface Operation {
-        long apply(int requested, Actionable mode);
+        long apply(long requested, Actionable mode);
     }
 
-    static int run(int requested, boolean simulate, Operation operation) {
+    static long run(long requested, boolean simulate, Operation operation) {
         if (requested <= 0 || ACTIVE.get() != null) return 0;
         ACTIVE.set(true);
         try {
@@ -28,7 +28,7 @@ final class AeTransfer {
             if (moved < 0 || moved > requested) {
                 throw new IllegalStateException("Invalid AE2S transfer result: " + moved + " of " + requested);
             }
-            return (int) moved;
+            return moved;
         } finally {
             ACTIVE.remove();
         }

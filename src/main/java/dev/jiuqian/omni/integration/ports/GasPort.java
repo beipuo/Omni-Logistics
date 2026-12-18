@@ -37,6 +37,7 @@ final class GasPort extends ResourcePort {
                 : new GasPort(() -> tile.getCapability(cap, face), face, live, selectedId,new int[0]);
     }
 
+    @Override Object storageIdentity(){return check.getAsBoolean()?endpoint.get():null;}
     @Override public ResourcePort restrictSlots(int[] selection) {
         if(selection.length==0)return this;
         return check.getAsBoolean()&&endpoint.get() instanceof IExtendedGasHandler
@@ -47,6 +48,14 @@ final class GasPort extends ResourcePort {
     }
     private GasStack contents(IExtendedGasHandler h,int i){
         return h instanceof ISidedGasHandler s?s.getGasInTank(i,face):h.getGasInTank(i);
+    }
+    @Override public int visibleTanks(){
+        return check.getAsBoolean()&&endpoint.get() instanceof IExtendedGasHandler h?Math.max(0,size(h)):0;
+    }
+    @Override public String gasInTank(int index){
+        if(!check.getAsBoolean()||!(endpoint.get() instanceof IExtendedGasHandler h)||index<0||index>=size(h))return "";
+        GasStack gas=contents(h,index);
+        return gas==null||gas.amount<=0?"":gas.getGas().getName();
     }
     @Override public int stock(NBTTagCompound parcel){
         var h=check.getAsBoolean()?endpoint.get():null;
@@ -64,10 +73,12 @@ final class GasPort extends ResourcePort {
                 if(k!=null&&id.equals(k.getGas().getName()))count+=Math.max(k.amount,0);
             }
         }else{
-            var info=h.getTankInfo();
-            if(info==null||info.length==0||info.length>512)return -1;
-            for(var tank:info)if(tank!=null&&tank.getGas()!=null&&id.equals(tank.getGas().getGas().getName()))
-                count+=Math.max(0,tank.getStored());
+            int n=h.getLegacyTankCount();
+            if(n<=0||n>512)return -1;
+            for(int i=0;i<n;i++){
+                GasStack current=h.getLegacyGasInTank(i);
+                if(current!=null&&id.equals(current.getGas().getName()))count+=Math.max(0,current.amount);
+            }
         }
         return (int)Math.min(Integer.MAX_VALUE,count);
     }
@@ -75,8 +86,16 @@ final class GasPort extends ResourcePort {
                                      java.util.List<String> suggested) {
         NBTTagCompound ordinary=super.preview(amount,desirable,suggested);
         if(!ordinary.isEmpty()) return ordinary;
-        for (String id:suggested.stream().limit(12).toList()) {
-            if(!selectedId.isEmpty() && !selectedId.equals(id)) continue;
+        if(!selectedId.isEmpty()||!check.getAsBoolean()||!(endpoint.get() instanceof IExtendedGasHandler h))return empty();
+        // A blocked first gas must not prevent another matching tank from being considered.
+        var candidates=new java.util.LinkedHashSet<String>();
+        for(String id:suggested)if(candidates.size()<12)candidates.add(id);
+        int n=Math.min(64,size(h));
+        for(int i=0;i<n;i++){
+            GasStack current=contents(h,i);
+            if(current!=null&&current.amount>0)candidates.add(current.getGas().getName());
+        }
+        for(String id:candidates){
             NBTTagCompound key=makeParcel(GAS,id,amount,null);
             NBTTagCompound offer=withdraw(amount,true,key);
             if(!offer.isEmpty() && matches(key,offer) && desirable.test(offer)) return offer;
@@ -107,7 +126,8 @@ final class GasPort extends ResourcePort {
             return empty();
         }
         if (id.isEmpty()) {
-            result = handler.drawGas(face, amount, false);
+            result=extended instanceof ISidedGasHandler sided?sided.extractGas(amount,face,Action.SIMULATE)
+                    :extended.extractGas(amount,Action.SIMULATE);
         } else {
             Gas gas = GasRegistry.getGas(id);
             if (gas == null || !id.equals(gas.getName()) || !handler.canDrawGas(face, gas)) return empty();
@@ -143,6 +163,11 @@ final class GasPort extends ResourcePort {
             }
             return 0;
         }
-        return handler.receiveGas(face, new GasStack(gas, amount), !simulate);
+        if(handler instanceof ISidedGasHandler sided){
+            GasStack rest=sided.insertGas(new GasStack(gas,amount),face,simulate?Action.SIMULATE:Action.EXECUTE);
+            if(rest!=null&&!rest.isGasEqual(gas))throw new IllegalStateException("Unexpected gas residue");
+            return amount-checked(rest==null?0:rest.amount,amount);
+        }
+        return handler.receiveGas(face,new GasStack(gas,amount),!simulate);
     }
 }

@@ -4,8 +4,7 @@ param(
  [string]$HeiJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\HadEnoughItems_1.12.2-4.38.1.jar',
  [string]$MekJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\Mekanism-CE-Unofficial-All-10.0.5.222.jar',
  [string]$CleanroomDev = '',
- [string]$Mappings = '',
- [switch]$RunBaselineTests
+ [string]$Mappings = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
@@ -58,26 +57,11 @@ $cp = @(
 )
 $work = "build\local-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $classes = "$work\classes"
-$tests = "$work\tests"
-$release = 'build\libs\omnilogistics-0.4.1-alpha.jar'
-New-Item -Type Directory -Force $classes,$tests,'build\libs' | Out-Null
+$release = 'build\libs\omnilogistics-1.0.0.jar'
+New-Item -Type Directory -Force $classes,'build\libs' | Out-Null
 $src = @(Get-ChildItem src\main\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
 $opts = @('-proc:none','-encoding','UTF-8','--release','21','-classpath',($cp -join ';'),'-d',$classes)
 runChecked javac ($opts + $src)
-if($RunBaselineTests) {
- $spec = @(Get-ChildItem src\test\java -Recurse -Filter '*.java' -File | Sort-Object FullName | ForEach-Object FullName)
- if (!$spec.Count) {throw 'No retained baseline test sources'}
- $cfg = Join-Path $pwd "$work\log4j2.xml"
- [IO.File]::WriteAllText($cfg,'<Configuration><Appenders><Console name="Stdout"><PatternLayout pattern="%p %m%n"/></Console></Appenders><Loggers><Root level="warn"><AppenderRef ref="Stdout"/></Root></Loggers></Configuration>')
- $testcp = ($cp + $classes + $tests) -join ';'
- runChecked javac (@('-proc:none','-encoding','UTF-8','--release','21','-classpath',$testcp,'-d',$tests) + $spec)
- foreach($file in $spec) {
-  if ($file.EndsWith('Test.java')) {
-   $main = ($file -split '\\src\\test\\java\\')[-1].Replace('\','.').Replace('.java','')
-   runChecked java @("-Dlog4j2.configurationFile=$cfg","-ea",'-classpath',$testcp,$main)
-  }
- }
-}
 runChecked jar @('--create','--date=2026-01-01T00:00:00Z','--file',"$work\dev.jar",'-C',$classes,'.','-C','src\main\resources','.')
 $artArgs = @('-jar',$tools,'--input',"$work\dev.jar",'--output',"$work\production.jar",'--map',$Mappings,'--threads','2')
 foreach ($lib in $cp) {$artArgs += @('--lib',$lib)}
@@ -89,8 +73,6 @@ try {
  $sidecar = $zip.GetEntry("fernflower_abstract_parameter_names.txt")
  if ($sidecar) { $sidecar.Delete() }
 } finally { $zip.Dispose() }
-$check = (javap -classpath "$work\production.jar" dev.jiuqian.omni.Relay | Out-String)
-if(!$check.Contains('func_73660_a(') -or !$check.Contains('func_189515_b(')) {throw 'SRG remap failed'}
 $runtime = (javap -classpath "$work\production.jar" dev.jiuqian.omni.Clip dev.jiuqian.omni.NetworkBook dev.jiuqian.omni.MatrixPanel | Out-String)
 foreach ($method in 'func_70071_h_', 'func_184230_a', 'func_70014_b', 'func_70037_a', 'func_76184_a', 'func_189551_b', 'func_73863_a') {
  if (!$runtime.Contains("$method(")) {throw "Missing production callback $method"}

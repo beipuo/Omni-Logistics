@@ -24,7 +24,7 @@ final class FilterInventory extends GuiScreen {
     @Override public void initGui() {
         x = (width - 216) / 2;
         y = (height - 150) / 2;
-        buttonList.add(new GuiButton(0, x + 128, y + 120, 74, 18, FilterConditions.tr("cancel")));
+        buttonList.add(new NodeButton(0, x + 128, y + 120, 74, 18, FilterConditions.tr("cancel")));
     }
 
     private ItemStack stack(int i) {

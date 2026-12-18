@@ -37,7 +37,7 @@ final class FilterScan extends GuiScreen {
         ask();
     }
     private GuiButton button(int id,int cx,int cy,int w,String label){
-        GuiButton b=new GuiButton(id,x+cx,y+cy,w,18,label);buttonList.add(b);return b;
+        GuiButton b=new NodeButton(id,x+cx,y+cy,w,18,label);buttonList.add(b);return b;
     }
     private void ask(){
         data=null;pending=System.nanoTime();update();
@@ -80,7 +80,8 @@ final class FilterScan extends GuiScreen {
                     RenderHelper.enableGUIStandardItemLighting();itemRender.renderItemAndEffectIntoGUI(stack,x+12,cy-2);
                     RenderHelper.disableStandardItemLighting();
                 }catch(RuntimeException invalid){}
-            }else drawString(fontRenderer,"F",x+15,cy+3,0xffadcbd7);
+            }else drawString(fontRenderer,I18n.format("omni.filters.icon"+row.getByte("K")),x+15,cy+3,0xffadcbd7);
+            label="#"+data.getInteger("Index"+i)+"  "+label;
             drawString(fontRenderer,fontRenderer.trimStringToWidth(label,218),x+31,cy+3,0xffe1eaf0);
         }
         String status=data==null?tr(System.nanoTime()-pending>5_000_000_000L?"scan_failed":"scan_pending"):

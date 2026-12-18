@@ -1,6 +1,7 @@
 package dev.jiuqian.omni;
 
 import java.util.*;
+import java.math.BigInteger;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.inventory.InventoryHelper;
 import net.minecraft.item.ItemStack;
@@ -18,18 +19,20 @@ public final class Matrix {
     final Clip clip;
     final Lane[] lanes = new Lane[LANES];
     UUID owner, net;
-    String label = "", legacyLine = "";
-    int chips;
-    boolean dimModule, aeModule, eternal, legacyDim, legacyAE;
+    String label = "";
+    Upgrade tier=Upgrade.BASE;
+    boolean hidden;
+    private long signalTick=Long.MIN_VALUE;
+    private boolean signalHigh;
 
-    public record ChannelView(int index, boolean send, boolean enabled, int mask, int[] moved) {}
-    public record LaneTelemetry(int[] last30,int[] last60,int[] last120,int[] escrow,String[] reason,boolean[] fault) {}
+    public record ChannelView(int index, boolean send, boolean enabled, int mask, BigInteger[] moved) {}
+    public record LaneTelemetry(BigInteger[] last30,BigInteger[] last60,BigInteger[] last120,long[] escrow,String[] reason,boolean[] fault) {}
 
     public LaneTelemetry telemetry(int lane) {
         if (lane<0||lane>=LANES)throw new IllegalArgumentException("lane");
         Lane l=lanes[lane];
-        int[][] t=l.stats.totals(clip.world.getTotalWorldTime());
-        int[] cargo=new int[MEDIA];boolean[] fault=new boolean[MEDIA];String[] status=l.stats.reason.clone();
+        BigInteger[][] t=l.stats.totals(clip.world.getTotalWorldTime());
+        long[] cargo=new long[MEDIA];boolean[] fault=new boolean[MEDIA];String[] status=l.stats.reason.clone();
         for(int k=0;k<MEDIA;k++){
             Relay r=l.peers[k];
             cargo[k]=r.quantity()+l.ledger.outstanding(k,l.recipe);
@@ -50,7 +53,7 @@ public final class Matrix {
                                               java.util.function.Predicate<TopologyEdge> query) {
         NetworkBook b=NetworkBook.get(world);
         if (b==null || !b.canUse(selectedNetwork,viewer)) return List.of();
-        List<Matrix> visible=LOADED.values().stream().filter(m -> m.onServer() && b.canUse(m.net,viewer)
+        List<Matrix> visible=LOADED.values().stream().filter(m -> m.onServer() && !m.clip.restricted() && b.canUse(m.net,viewer)
                 && b.canUse(m.net,m.owner)).sorted(Comparator.comparing(m->!selectedNetwork.equals(m.net))).limit(192).toList();
         List<TopologyEdge> result=new ArrayList<>();
         Map<UUID,List<Matrix>> byNetwork=new HashMap<>();
@@ -60,9 +63,7 @@ public final class Matrix {
             if(!send.enabled || !send.send || send.mask==0) continue;
             NetworkBook.Point change=b.bridge(a.id(),send.index,a.net,a.owner);
             NetworkBook.Point home=new NetworkBook.Point(a.net,send.index);
-            Set<NetworkBook.Point> routes=new LinkedHashSet<>();
-            if(change!=null)routes.add(change);else{routes.add(home);routes.addAll(b.rackLinks(home));}
-            for(NetworkBook.Point route:routes){
+            NetworkBook.Point route=change==null?home:change;
             UUID net=route.network();
             if(!selectedNetwork.equals(a.net)&&!selectedNetwork.equals(net))continue;
             int destLane=route.lane();
@@ -72,12 +73,10 @@ public final class Matrix {
                 Lane receive=z.lanes[destLane];
                 int overlap=send.mask & receive.mask;
                 if(!receive.enabled || receive.send || overlap==0) continue;
-                if(a.dimension()!=z.dimension() && !(send.across && receive.across
-                        && (a.dimModule||a.legacyDim) && (z.dimModule||z.legacyDim))) continue;
+                if(a.dimension()!=z.dimension() && !(send.across && receive.across)) continue;
                 TopologyEdge edge=new TopologyEdge(a.id(),send.index,z.id(),destLane,overlap,!home.equals(route));
                 if(query.test(edge))result.add(edge);
                 if(result.size()==96) return List.copyOf(result);
-            }
             }
         }
         return List.copyOf(result);
@@ -89,11 +88,13 @@ public final class Matrix {
     final class Lane {
         final int index;
         final Relay[] peers = new Relay[MEDIA];
-        final int[] moved = new int[MEDIA];
+        final BigInteger[] moved = new BigInteger[MEDIA];
         boolean enabled, send, across;
-        int mask = 1, face, delay = 10, amount, batch, redstone, distribution, priority, nativeBits;
+        String name="";
+        int mask = 1, face, delay = 20, redstone, distribution, priority, nativeBits;
         RouteFilter bank = RouteFilter.ANY;
-        final int[] amountByKind=new int[MEDIA],batchByKind=new int[MEDIA];
+        final BigInteger[] amountByKind=new BigInteger[MEDIA],effective=new BigInteger[MEDIA];
+        final int[] batchByKind=new int[MEDIA];
         final FreightStats stats=new FreightStats();
         RecipeSpec recipe=RecipeSpec.NONE;
         final RecipeLedger ledger=new RecipeLedger();
@@ -101,12 +102,11 @@ public final class Matrix {
 
         Lane(int index) {
             this.index = index;
+            Arrays.fill(amountByKind,BigInteger.ZERO);
+            Arrays.fill(moved,BigInteger.ZERO);
+            for(int k=0;k<MEDIA;k++)effective[k]=Policy.capacity(k,tier);
             for (int m = 0; m < MEDIA; ++m) {
-                Relay r = new Relay();
-                r.mount = clip;
-                r.lane = this;
-                r.medium = m;
-                peers[m] = r;
+                peers[m] = new Relay(clip,this,m);
             }
         }
 
@@ -120,34 +120,53 @@ public final class Matrix {
             repairing=true;
             if(ledger.active()&&!ledger.fault&&!ledger.armed)ledger.returning=true;
             for(Relay r:peers)r.askReturn();
-            save();return true;
+            apply();save();return true;
+        }
+        void finishRepair(){
+            if(!repairing||ledger.returning&&!ledger.fault)return;
+            for(Relay r:peers)if(r.returning&&!r.fault)return;
+            repairing=false;enabled=false;apply();save();
         }
         boolean running(Relay r) {
-            return enabled && (mask & (1 << r.medium)) != 0 && net != null && (r.medium != 3 || Loader.isModLoaded("mekanism"));
+            return enabled && (mask & (1 << r.medium)) != 0 && net != null && !clip.restricted() && (r.medium != 3 || Loader.isModLoaded("mekanism"));
         }
-        int limit(int kind) {
-            int max = Policy.rate(kind,chips);
-            int amount=amountByKind[kind];
-            return amount <= 0 ? max : Math.min(max,amount);
+        BigInteger budget(int kind){return effective[kind];}
+        int limit(int kind){return Policy.slice(budget(kind));}
+
+        void adapt(){
+            delay=Math.clamp(delay,tier.minDelay,Policy.MAX_DELAY);
+            for(int k=0;k<MEDIA;k++){
+                if(amountByKind[k].compareTo(Policy.capacity(k,tier))>0)amountByKind[k]=BigInteger.ZERO;
+                effective[k]=Policy.limit(k,tier,amountByKind[k]);
+                batchByKind[k]=Math.min(batchByKind[k],limit(k));
+            }
         }
         boolean powered() {
-            return redstone == 0 || clip.world.isBlockPowered(clip.host()) == (redstone == 1);
+            if(redstone==0)return true;
+            long now=FreightScheduler.clock();
+            if(signalTick!=now){
+                signalHigh=clip.world.isBlockPowered(clip.host());
+                signalTick=now;
+            }
+            return signalHigh==(redstone==1);
         }
-        void count(int kind,int added) {
-            moved[kind] = (int)Math.min(Integer.MAX_VALUE,(long)moved[kind] + Math.max(0,added));
-            if(added>0)note(kind,added,"moving");
+        void count(int kind,BigInteger added) {
+            if(added.signum()<=0)return;
+            moved[kind]=moved[kind].add(added);
+            stats.accept(clip.world.getTotalWorldTime(),kind,added);
+            clip.transferred(send);
         }
-        void note(int kind,int added,String why) {stats.mark(clip.world.getTotalWorldTime(),kind,added,why);}
+        void note(int kind,String why){stats.reason[kind]=why;}
 
         void apply() {
+            adapt();
             for (Relay r : peers) {
                 r.owner = owner;
                 r.face = EnumFacing.byIndex(face);
                 r.source = send;
-                r.across = across && (dimModule || legacyDim);
-                r.ae = (nativeBits & (1 << r.medium)) != 0 && (aeModule || legacyAE);
-                r.chips = chips;
-                r.sample = r.ae && r.medium == 0 ? bank.exactSample() : ItemStack.EMPTY;
+                r.across = across;
+                r.ae = (nativeBits & (1 << r.medium)) != 0;
+                r.sample = r.medium == 0 ? bank.exactSample() : ItemStack.EMPTY;
                 r.resource = r.medium == 1 && r.ae ? bank.aeFluidName() : "";
                 r.reindex();
             }
@@ -193,43 +212,23 @@ public final class Matrix {
 
     void init(UUID user) {
         owner = user;
+        hidden = NetworkBlacklist.defaultHidden();
         for (Lane l : lanes) l.face = clip.outward().getIndex();
     }
 
     void attach() {
         if (!(clip.world instanceof WorldServer w)) return;
-        NetworkBook book = NetworkBook.get(w);
-        if (book != null && net == null && !legacyLine.isEmpty()) {
-            net = book.migrate(owner,legacyLine);
-            if (net != null) legacyLine = "";
-        }
         LOADED.put(id(),this);
         for (Lane l : lanes) {
-            for (Relay r : l.peers) { r.setPos(clip.anchor()); r.setWorld(w); }
+            for (Relay r : l.peers) r.attach(w);
             l.apply();
+            l.finishRepair();
         }
     }
 
     void detach() {
         LOADED.remove(id(),this);
-        for (Lane l : lanes) for (Relay r : l.peers) r.onChunkUnload();
-    }
-
-    void tick(boolean host) {
-        if (clip.world instanceof WorldServer world) ConsolePresets.sync(this,world);
-        for(Lane lane:lanes){
-            if(lane.repairing){
-                boolean active=false;
-                for(Relay r:lane.peers){
-                    boolean want=!r.fault&&r.returning || lane.recipe.uses(r.medium)&&lane.recipe.driver()==r.medium
-                            &&lane.ledger.returning&&!lane.ledger.fault;
-                    if(want){r.update();active=true;}
-                }
-                if(!active){lane.repairing=false;lane.enabled=false;lane.apply();save();}
-                continue;
-            }
-            if(lane.send&&lane.enabled)for(Relay r:lane.peers)if(host||r.hasCargo()||lane.ledger.active())r.update();
-        }
+        for (Lane l : lanes) for (Relay r : l.peers) r.detach();
     }
 
     boolean hasUnsettled() { return Arrays.stream(lanes).anyMatch(Lane::busy); }
@@ -241,12 +240,11 @@ public final class Matrix {
         if (id != null && (b == null || !b.canUse(id,owner))) return false;
         if (b != null) b.clearBridges(id(),owner);
         net = id;
-        legacyLine = "";
         apply();
         return true;
     }
 
-    void apply() { for (Lane l : lanes) l.apply(); save(); }
+    void apply() { for (Lane l : lanes) l.apply(); clip.refreshSignal(); save(); }
     void save() { if (Clip.usable(clip.world,clip.anchor())) clip.world.getChunk(clip.anchor()).markDirty(); }
     void release(){release(null);}
     void release(EntityPlayerMP recipient) {
@@ -255,37 +253,25 @@ public final class Matrix {
             NetworkBook book=NetworkBook.get(w);
             if (book!=null) book.clearBridges(id(),owner);
         }
-        if (chips > 0) returnUpgrade(recipient,new ItemStack(Omni.accelerator,chips));
-        if (dimModule) returnUpgrade(recipient,new ItemStack(Omni.dimensional));
-        if (aeModule) returnUpgrade(recipient,new ItemStack(Omni.nativeChip));
-        if (eternal) returnUpgrade(recipient,new ItemStack(Omni.eternal));
-        chips = 0;
-        dimModule = aeModule = eternal = false;
+        if(tier!=Upgrade.BASE)returnUpgrade(recipient,tier.stack());
+        tier=Upgrade.BASE;
     }
 
     private void returnUpgrade(EntityPlayerMP p,ItemStack stack) {
-        if (p!=null) {p.inventory.addItemStackToInventory(stack);p.inventory.markDirty();}
-        if (!stack.isEmpty()) drop(stack);
+        if(p!=null)ClipItem.returnInventory(p,stack);
+        else drop(stack);
     }
 
     void drop(ItemStack stack) {
         InventoryHelper.spawnItemStack(clip.world,clip.posX,clip.posY,clip.posZ,stack);
     }
 
-    boolean module(EntityPlayerMP p, int slot, boolean remove) {
-        if (!permits(p,true) || hasUnsettled()) return false;
-        if (slot < 4) {
-            if (slot == 3 && eternal || (remove ? slot != chips - 1 : slot != chips)) return false;
-            chips += remove ? -1 : 1;
-        } else if (slot == 4 && dimModule == remove && !legacyDim) {
-            dimModule = !remove;
-        } else if (slot == 5 && aeModule == remove && !legacyAE) {
-            aeModule = !remove;
-        } else if (slot == 6 && chips < 4 && eternal == remove) {
-            eternal = !remove;
-        } else return false;
+    /** Use the new minimum for a previously automatic interval. Respect slower custom intervals. */
+    void changeTier(Upgrade replacement){
+        if(tier==replacement)return;
+        for(Lane l:lanes)if(l.delay==tier.minDelay)l.delay=replacement.minDelay;
+        tier=replacement;
         apply();
-        return true;
     }
 
     NBTTagCompound write() {
@@ -293,13 +279,8 @@ public final class Matrix {
         if (owner != null) box.setUniqueId("Owner",owner);
         if (net != null) box.setUniqueId("Route",net);
         box.setString("Name",label);
-        box.setString("Legacy",legacyLine);
-        box.setInteger("Chips",chips);
-        box.setBoolean("Dim",dimModule);
-        box.setBoolean("Native",aeModule);
-        box.setBoolean("Eternal",eternal);
-        box.setBoolean("LegacyDim",legacyDim);
-        box.setBoolean("LegacyAE",legacyAE);
+        box.setBoolean("Hidden",hidden);
+        box.setInteger("Tier",tier.ordinal());
         for (Lane l : lanes) {
             NBTTagCompound n = config(l);
             for (int m = 0; m < MEDIA; m++) {
@@ -315,14 +296,13 @@ public final class Matrix {
 
     static NBTTagCompound config(Lane l) {
         NBTTagCompound n = new NBTTagCompound();
+        n.setString("Title",l.name);
         n.setBoolean("On",l.enabled);
         n.setBoolean("Send",l.send);
         n.setBoolean("Across",l.across);
         n.setInteger("Media",l.mask);
         n.setInteger("Face",l.face);
         n.setInteger("Delay",l.delay);
-        n.setInteger("Amount",l.amount);
-        n.setInteger("Batch",l.batch);
         n.setInteger("Signal",l.redstone);
         n.setInteger("Mode",l.distribution);
         n.setInteger("Priority",l.priority);
@@ -330,49 +310,65 @@ public final class Matrix {
         n.setTag("Filter",l.bank.write());
         n.setTag("Recipe",l.recipe.write());
         for(int k=0;k<MEDIA;k++){
-            n.setInteger("Amount"+k,l.amountByKind[k]);n.setInteger("Batch"+k,l.batchByKind[k]);
+            n.setString("Amount"+k,l.amountByKind[k].toString());n.setInteger("Batch"+k,l.batchByKind[k]);
         }
         return n;
     }
 
-    static void configure(Lane l,NBTTagCompound n,RouteFilter bank) {
-        if (!validConfig(n)) throw new IllegalArgumentException("Channel settings");
-        l.enabled = n.getBoolean("On");
-        if(l.send!=n.getBoolean("Send"))l.stats.reset();
-        l.send = n.getBoolean("Send");
-        l.across = n.getBoolean("Across");
-        l.mask = n.getInteger("Media");
-        l.face = n.getInteger("Face");
-        l.delay = n.getInteger("Delay");
-        l.amount = n.getInteger("Amount");
-        l.batch = n.getInteger("Batch");
-        l.redstone = n.getInteger("Signal");
-        l.distribution = n.getInteger("Mode");
-        l.priority = n.getInteger("Priority");
-        l.nativeBits = n.getInteger("Native");
-        l.bank = bank;
-        l.recipe = RecipeSpec.read(n.getCompoundTag("Recipe"));
-        for(int k=0;k<MEDIA;k++){
-            l.amountByKind[k]=n.hasKey("Amount"+k,3)?n.getInteger("Amount"+k):l.amount;
-            l.batchByKind[k]=n.hasKey("Batch"+k,3)?n.getInteger("Batch"+k):l.batch;
+    /** A checked configuration can be shared during a batch. Mutable counters stay on the lane. */
+    record Program(String name,boolean enabled,boolean send,boolean across,int mask,int face,int delay,
+                   int redstone,int distribution,int priority,int nativeBits,RouteFilter bank,RecipeSpec recipe,
+                   BigInteger[] amounts,int[] batches) {
+        static Program capture(Lane l){
+            return new Program(l.name,l.enabled,l.send,l.across,l.mask,l.face,l.delay,l.redstone,
+                    l.distribution,l.priority,l.nativeBits,l.bank,l.recipe,l.amountByKind.clone(),l.batchByKind.clone());
         }
+
+        static Program read(NBTTagCompound n,RouteFilter bank){
+            if(!validConfig(n))throw new IllegalArgumentException("Channel settings");
+            var amounts=new BigInteger[MEDIA];
+            var batches=new int[MEDIA];
+            for(int k=0;k<MEDIA;k++){
+                amounts[k]=Policy.parse(n.getString("Amount"+k));
+                batches[k]=n.getInteger("Batch"+k);
+            }
+            return new Program(n.getString("Title"),n.getBoolean("On"),n.getBoolean("Send"),n.getBoolean("Across"),
+                    n.getInteger("Media"),n.getInteger("Face"),n.getInteger("Delay"),n.getInteger("Signal"),
+                    n.getInteger("Mode"),n.getInteger("Priority"),n.getInteger("Native"),bank,
+                    RecipeSpec.read(n.getCompoundTag("Recipe")),amounts,batches);
+        }
+
+        void install(Lane l){
+            if(l.send!=send)l.stats.reset();
+            l.name=name;l.enabled=enabled;l.send=send;l.across=across;l.mask=mask;l.face=face;l.delay=delay;
+            l.redstone=redstone;l.distribution=distribution;l.priority=priority;l.nativeBits=nativeBits;
+            l.bank=bank;l.recipe=recipe;
+            System.arraycopy(amounts,0,l.amountByKind,0,MEDIA);
+            System.arraycopy(batches,0,l.batchByKind,0,MEDIA);
+        }
+    }
+
+    static void configure(Lane l,NBTTagCompound n,RouteFilter bank) {
+        Program.read(n,bank).install(l);
     }
 
     static boolean validConfig(NBTTagCompound n) {
         int mask = n.getInteger("Media");
         try {
-            if(n.hasKey("Recipe")&&!n.hasKey("Recipe",10))return false;
+            if(!n.hasKey("Recipe",10))return false;
             RecipeSpec recipe=RecipeSpec.read(n.getCompoundTag("Recipe"));
-            if((mask&recipe.kinds())!=recipe.kinds())return false;
+            if((mask&recipe.kinds())!=recipe.kinds()||!recipe.empty()&&!n.getBoolean("Send"))return false;
             for(int k=0;k<MEDIA;k++){
-                if(n.hasKey("Amount"+k)&&!between(n,"Amount"+k,0,16000))return false;
-                if(n.hasKey("Batch"+k)&&!between(n,"Batch"+k,0,16000))return false;
+                if(!n.hasKey("Amount"+k,8)||!between(n,"Batch"+k,0,Integer.MAX_VALUE))return false;
+                var cap=Policy.parse(n.getString("Amount"+k));
+                if(cap.signum()>0&&n.getInteger("Batch"+k)>Policy.slice(cap))return false;
             }
         }catch(RuntimeException|LinkageError malformed){return false;}
-        return n.hasKey("Filter",10) && mask >= 0 && mask <= 15 && between(n,"Face",0,5)
-                && between(n,"Delay",1,1200) && between(n,"Amount",0,16000)
-                && between(n,"Batch",0,16000) && between(n,"Signal",0,2)
-                && between(n,"Mode",0,4) && between(n,"Priority",-32,32)
+        return n.hasKey("Title",8) && NetworkBook.text(n.getString("Title"),0,24)
+                && n.hasKey("On",1) && n.hasKey("Send",1) && n.hasKey("Across",1) && n.hasKey("Filter",10)
+                && n.hasKey("Media",3) && mask >= (n.getBoolean("On")?1:0) && mask <= 15 && between(n,"Face",0,5)
+                && between(n,"Delay",1,Policy.MAX_DELAY) && between(n,"Signal",0,2)
+                && between(n,"Mode",0,4) && between(n,"Priority",-99,99)
                 && between(n,"Native",0,3) && (n.getInteger("Native") & mask) == n.getInteger("Native");
     }
 
@@ -384,18 +380,12 @@ public final class Matrix {
         owner = box.hasUniqueId("Owner") ? box.getUniqueId("Owner") : null;
         net = box.hasUniqueId("Route") ? box.getUniqueId("Route") : null;
         label = NetworkBook.text(box.getString("Name"),0,32) ? box.getString("Name") : "";
-        legacyLine = box.getString("Legacy");
-        chips = Math.max(0,Math.min(4,box.getInteger("Chips")));
-        dimModule = box.getBoolean("Dim");
-        aeModule = box.getBoolean("Native");
-        eternal = chips < 4 && box.getBoolean("Eternal");
-        legacyDim = box.getBoolean("LegacyDim");
-        legacyAE = box.getBoolean("LegacyAE");
+        hidden = box.getBoolean("Hidden");
+        tier=Upgrade.byId(box.getInteger("Tier"));
         for (Lane l : lanes) {
             NBTTagCompound n = box.getCompoundTag("Lane" + l.index);
             for (int m = 0; m < MEDIA; m++) if (n.hasKey("Escrow" + m,10)) {
                 l.peers[m].readCargo(n.getCompoundTag("Escrow" + m));
-                l.peers[m].medium = m;
             }
             if (!n.isEmpty()) {
                 try { configure(l,n,RouteFilter.read(n.getCompoundTag("Filter"))); }
@@ -407,27 +397,5 @@ public final class Matrix {
                 l.repairing=n.getBoolean("Repairing");
             }
         }
-    }
-
-    void migrate(NBTTagCompound old) {
-        init(old.hasUniqueId("User") ? old.getUniqueId("User") : null);
-        legacyLine = old.getString("Line");
-        chips = Math.max(0,Math.min(4,old.getInteger("Boost")));
-        legacyDim = old.getBoolean("Remote");
-        legacyAE = old.getBoolean("AE");
-        Lane l = lanes[0];
-        l.enabled = Policy.valid(legacyLine);
-        l.send = old.getBoolean("From");
-        l.across = legacyDim;
-        int kind = Math.max(0,Math.min(3,old.getInteger("Medium")));
-        l.mask = 1 << kind;
-        l.nativeBits = legacyAE && kind <= 1 ? 1 << kind : 0;
-        Relay parcel = l.peers[kind];
-        parcel.readState(old);
-        parcel.medium = kind;
-        try {
-            l.bank = kind == 0 ? RouteFilter.legacy(parcel.filter.mode(),parcel.sample,parcel.filter.selection())
-                    : RouteFilter.legacyResource(kind,parcel.resource);
-        } catch (RuntimeException | LinkageError e) { parcel.fault = true; }
     }
 }

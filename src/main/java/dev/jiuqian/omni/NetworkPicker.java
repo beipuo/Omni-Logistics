@@ -33,9 +33,9 @@ final class NetworkPicker extends GuiScreen {
         x=(width-280)/2;y=(height-210)/2;
         search=new GuiTextField(10,fontRenderer,x+10,y+27,260,16);
         search.setMaxStringLength(64);search.setText(query);
-        previous=new GuiButton(0,x+10,y+181,40,18,"<");
-        next=new GuiButton(1,x+68,y+181,40,18,">");
-        buttonList.addAll(List.of(previous,next,new GuiButton(2,x+172,y+181,98,18,tr("cancel"))));
+        previous=new NodeButton(0,x+10,y+181,40,18,"<");
+        next=new NodeButton(1,x+68,y+181,40,18,">");
+        buttonList.addAll(List.of(previous,next,new NodeButton(2,x+172,y+181,98,18,tr("cancel"))));
         refresh();
     }
     private void refresh(){

@@ -72,7 +72,7 @@ final class FilterConditions extends GuiScreen {
     static String tr(String key, Object... args) { return I18n.format("omni.filters." + key, args); }
 
     private GuiButton button(int id, int cx, int cy, int w, String key) {
-        GuiButton button = new GuiButton(id, x + cx, y + cy, w, 18, tr(key));
+        GuiButton button = new NodeButton(id, x + cx, y + cy, w, 18, tr(key));
         buttonList.add(button);
         return button;
     }
@@ -126,7 +126,6 @@ final class FilterConditions extends GuiScreen {
         previous.enabled = page > 0;
         next.enabled = page + 1 < pages();
         combine.visible = !ore;
-        combine.enabled = !entry.getBoolean("L") || dirty;
         combine.displayString = tr(any ? "any" : "all");
         comparison.visible = source.visible = add.visible = remove.visible = !ore;
         comparison.displayString = op.symbol;
@@ -198,7 +197,6 @@ final class FilterConditions extends GuiScreen {
         if (ore) result.setString("P", chosenName);
         else {
             if (dirty) {
-                result.removeTag("L");
                 result.removeTag("P");
                 result.setTag("Rules", SelectedNbt.write(checks, sample));
             }

@@ -29,12 +29,10 @@ public final class ConsoleDashboard extends GuiScreen {
     private UUID from=ConsoleControl.NONE,to=ConsoleControl.NONE;
     private int x,y;
     private int focused=-1;
-    private UUID rackA,rackB;
-    private int[] lanesA,lanesB;
     private String pendingValue="";
     private String pendingSearch="";
 
-    private ConsoleDashboard(ConsoleControl.View model){this.model=model;adoptRack();}
+    private ConsoleDashboard(ConsoleControl.View model){this.model=model;}
     static void open(ConsoleControl.View update){
         var mc=Minecraft.getMinecraft();
         mc.addScheduledTask(()->{
@@ -60,14 +58,11 @@ public final class ConsoleDashboard extends GuiScreen {
         if(model.tab!=v.tab||model.page!=v.page||model.lane!=v.lane||model.role!=v.role||!model.search.equals(v.search)){from=ConsoleControl.NONE;to=ConsoleControl.NONE;}
         if(different){selected=ConsoleControl.NONE;from=selected;to=selected;pendingValue="";}
         else pendingValue=value==null?"":value.getText();
-        pendingSearch=v.search;model=v;focused=-1;adoptRack();initGui();
-    }
-    private void adoptRack(){
-        rackA=model.first;rackB=model.second;lanesA=model.a.clone();lanesB=model.b.clone();
+        pendingSearch=v.search;model=v;focused=-1;initGui();
     }
     private static String tr(String key,Object... args){return I18n.format("omni.console."+key,args);}
     private void b(int id,int u,int v,int w,String text,boolean enabled){
-        GuiButton button=new GuiButton(id,x+u,y+v,w,16,fontRenderer.trimStringToWidth(text,w-6));
+        GuiButton button=new NodeButton(id,x+u,y+v,w,16,text);
         button.enabled=enabled;buttonList.add(button);
     }
     private GuiTextField field(int id,int u,int v,int w,int max,String text){
@@ -75,14 +70,12 @@ public final class ConsoleDashboard extends GuiScreen {
         f.setMaxStringLength(max);f.setText(text);
         f.setTextColor(0xdbe9eb);return f;
     }
-    private boolean rack(){return model.tab==ConsoleControl.RACK_TAB;}
     private boolean chosen(){return !ConsoleControl.NONE.equals(selected);}
     private boolean edge(){return !ConsoleControl.NONE.equals(from)&&!ConsoleControl.NONE.equals(to);}
     private boolean hasNetwork(){return !ConsoleControl.NONE.equals(model.net);}
     @Override public void initGui(){
         x=(width-W)/2;y=(height-H)/2;
         buttonList.clear();
-        if(rack()){initRack();return;}
         for(int i=0;i<=ConsoleControl.LAST_TAB;i++)
             b(i,8+i*49,20,48,tr("tab"+i),i!=model.tab&&(i==0||hasNetwork()));
         search=field(90,9,42,138,56,pendingSearch.isEmpty()?model.search:pendingSearch);
@@ -128,51 +121,8 @@ public final class ConsoleDashboard extends GuiScreen {
         b(99,model.tab==5?266:250,211,model.tab==5?37:53,tr("close"),true);
     }
 
-    private String netName(UUID key){
-        if(key.equals(ConsoleControl.NONE))return tr("rackNone");
-        return model.choices.stream().filter(c->c.id().equals(key)).map(ConsoleControl.Row::label).findFirst().orElse(key.toString());
-    }
-    private UUID nextNetwork(UUID current){
-        if(model.choices.isEmpty())return ConsoleControl.NONE;
-        for(int i=0;i<model.choices.size();i++)if(model.choices.get(i).id().equals(current))
-            return i+1==model.choices.size()?ConsoleControl.NONE:model.choices.get(i+1).id();
-        return model.choices.get(0).id();
-    }
-    private void initRack(){
-        b(61,13,52,140,netName(rackA),!model.choices.isEmpty());
-        b(62,158,52,140,netName(rackB),!model.choices.isEmpty());
-        for(int i=0;i<3;i++){
-            b(63+i*3,58,87+i*28,77,laneString(lanesA[i]),true);
-            b(64+i*3,163,87+i*28,77,laneString(lanesB[i]),true);
-            b(65+i*3,245,87+i*28,53,tr("rackOff"),lanesA[i]!=-1||lanesB[i]!=-1);
-        }
-        b(72,13,183,92,tr("rackSave"),true);
-        b(13,114,183,86,tr("refresh"),true);
-        b(99,207,183,91,tr("close"),true);
-    }
-    private String laneString(int v){return v<0?tr("rackOff"):"CH "+(v+1);}
-    private void rackAction(int id){
-        if(id==61)rackA=nextNetwork(rackA);else if(id==62)rackB=nextNetwork(rackB);
-        else if(id>=63&&id<=71){
-            int row=(id-63)/3,side=(id-63)%3;
-            if(side==2){lanesA[row]=-1;lanesB[row]=-1;}
-            else if(side==0){lanesA[row]=(lanesA[row]+1)%9;if(lanesB[row]<0)lanesB[row]=0;}
-            else {lanesB[row]=(lanesB[row]+1)%9;if(lanesA[row]<0)lanesA[row]=0;}
-        } else if(id==72||id==13){
-            var q=new ConsoleControl.Query();q.token=model.token;q.tab=ConsoleControl.RACK_TAB;
-            if(id==72){
-                q.op=21;q.net=rackA;q.node=rackB;
-                StringJoiner s=new StringJoiner(":");
-                for(int i=0;i<3;i++)s.add(Integer.toString(lanesA[i])).add(Integer.toString(lanesB[i]));
-                q.value=s.toString();
-            }
-            ConsoleControl.send(q);return;
-        }
-        initGui();
-    }
     @Override protected void actionPerformed(GuiButton button){
         int id=button.id;if(id==99){mc.displayGuiScreen(null);return;}
-        if(rack()){rackAction(id);return;}
         var q=query();
         if(id<=ConsoleControl.LAST_TAB){
             q.tab=id;q.page=0;q.search="";q.lane=9;q.role=0;
@@ -219,7 +169,7 @@ public final class ConsoleDashboard extends GuiScreen {
         return q;
     }
     @Override protected void mouseClicked(int mx,int my,int click)throws IOException{
-        if(!rack()&&click==0&&mx>=x+9&&mx<x+303&&my>=y+78&&my<y+170){
+        if(click==0&&mx>=x+9&&mx<x+303&&my>=y+78&&my<y+170){
             int i=(my-y-78)/13;
             if(i<model.rows.size()){
                 var r=model.rows.get(i);focused=i;
@@ -237,16 +187,16 @@ public final class ConsoleDashboard extends GuiScreen {
                 initGui();
             }
         }
-        if(!rack()){search.mouseClicked(mx,my,click);value.mouseClicked(mx,my,click);}
+        search.mouseClicked(mx,my,click);value.mouseClicked(mx,my,click);
         super.mouseClicked(mx,my,click);
     }
     @Override protected void keyTyped(char c,int k)throws IOException{
-        if(!rack()&&search.isFocused()&&(k==KEY_RETURN||k==KEY_NUMPAD_ENTER)){
+        if(search.isFocused()&&(k==KEY_RETURN||k==KEY_NUMPAD_ENTER)){
             var q=query();q.search=search.getText();q.page=0;ConsoleControl.send(q);return;
         }
-        if(rack()||!search.textboxKeyTyped(c,k)&&!value.textboxKeyTyped(c,k))super.keyTyped(c,k);
+        if(!search.textboxKeyTyped(c,k)&&!value.textboxKeyTyped(c,k))super.keyTyped(c,k);
     }
-    @Override public void updateScreen(){if(!rack()){search.updateCursorCounter();value.updateCursorCounter();}}
+    @Override public void updateScreen(){search.updateCursorCounter();value.updateCursorCounter();}
     @Override public boolean doesGuiPauseGame(){return false;}
     private void label(String text,int a,int b,int color,int max){
         drawString(fontRenderer,fontRenderer.trimStringToWidth(text,max),x+a,y+b,color);
@@ -254,40 +204,45 @@ public final class ConsoleDashboard extends GuiScreen {
     @Override public void drawScreen(int mx,int my,float partial){
         drawDefaultBackground();
         drawRect(x,y,x+W,y+H,0xf6111e29);drawRect(x,y,x+W,y+2,0xff5fe4dc);
-        if(rack()){
-            label(tr("rackTitle"),9,8,TEAL,294);
-            label(tr("rackHint"),13,25,MUTE,286);
-            label(tr("rackA"),13,39,TEXT,140);label(tr("rackB"),158,39,TEXT,140);
-            for(int i=0;i<3;i++){label("#"+(i+1),15,92+i*28,TEXT,40);arrow(x+141,y+94+i*28,0xff82d0c7);}
-            label(tr("rackDetail"),13,165,MUTE,285);
-        } else {
-            label(tr("title",model.title),8,7,TEAL,296);
-            if(model.tab==2)label(tr("windowHint"),9,62,MUTE,147);
-            else if(model.tab==3)label(tr("hint3"),9,62,MUTE,287);
-            else if(model.tab==5)label(tr("presetHint"),9,62,MUTE,287);
-            else if(model.tab==1&&chosen())label(tr("selected",selected.toString()),9,62,MUTE,286);
-            else label(tr("hint"+model.tab),9,62,MUTE,286);
-            for(int i=0;i<model.rows.size();i++){
-                var r=model.rows.get(i);int row=78+13*i;
-                boolean pick=i==focused||!r.id().equals(ConsoleControl.NONE)&&r.id().equals(selected)&&model.tab!=3;
-                drawRect(x+9,y+row,x+303,y+row+12,pick?0xff315460:0xff192b38);
-                if(model.tab==3){
-                    label(r.label(),13,row+2,pick&&selected.equals(r.id())?TEAL:TEXT,122);
-                    arrow(x+146,y+row+6,0xff70cfbd);
-                    label(r.dest(),161,row+2,pick&&selected.equals(r.other())?TEAL:TEXT,103);
-                    label(r.detail(),270,row+2,COPPER,31);
-                } else if(model.tab==0||model.tab==4)
-                    label(r.label()+(r.detail().isEmpty()?"":"  "+r.detail()),13,row+2,TEXT,285);
-                else {
-                    String lead=model.tab==5&&!r.key().isEmpty()?"P  ":"";
-                    label(lead+r.label(),13,row+2,lead.isEmpty()?TEXT:TEAL,112);
-                    label(r.detail(),129,row+2,MUTE,170);
+        label(tr("title",model.title),8,7,TEAL,296);
+        if(model.tab==2)label(tr("windowHint"),9,62,MUTE,147);
+        else if(model.tab==3)label(tr("hint3"),9,62,MUTE,287);
+        else if(model.tab==5)label(tr("presetHint"),9,62,MUTE,287);
+        else if(model.tab==1&&chosen())label(tr("selected",selected.toString()),9,62,MUTE,286);
+        else label(tr("hint"+model.tab),9,62,MUTE,286);
+        List<String> hover=null;
+        for(int i=0;i<model.rows.size();i++){
+            var r=model.rows.get(i);int row=78+13*i;
+            boolean pick=i==focused||!r.id().equals(ConsoleControl.NONE)&&r.id().equals(selected)&&model.tab!=3;
+            drawRect(x+9,y+row,x+303,y+row+12,pick?0xff315460:0xff192b38);
+            if(model.tab==3){
+                label(r.label(),13,row+2,pick&&selected.equals(r.id())?TEAL:TEXT,122);
+                arrow(x+146,y+row+6,0xff70cfbd);
+                label(r.dest(),161,row+2,pick&&selected.equals(r.other())?TEAL:TEXT,103);
+                label(r.detail(),270,row+2,COPPER,31);
+            } else if(model.tab==2){
+                String unit=switch(model.medium){case 0->I18n.format("omni.ext.items");case 2->"RF";default->"mB";};
+                String amount=r.detail()+" "+unit;
+                String state=tr("status."+r.key());
+                boolean held=!"0".equals(r.dest());
+                label(r.label(),13,row+2,TEXT,103);
+                label(amount,119,row+2,TEAL,94);
+                label(state,217,row+2,held||"fault".equals(r.key())?COPPER:MUTE,83);
+                if(mx>=x+9&&mx<x+303&&my>=y+row&&my<y+row+12){
+                    hover=List.of(r.label(),amount,tr("held",r.dest(),unit),state);
                 }
+            } else if(model.tab==0||model.tab==4)
+                label(r.label()+(r.detail().isEmpty()?"":"  "+r.detail()),13,row+2,TEXT,285);
+            else {
+                String lead=model.tab==5&&!r.key().isEmpty()?"P  ":"";
+                label(lead+r.label(),13,row+2,lead.isEmpty()?TEXT:TEAL,112);
+                label(r.detail(),129,row+2,MUTE,170);
             }
-            label((model.page+1)+(model.more?" +":""),146,176,TEXT,59);
-            search.drawTextBox();value.drawTextBox();
         }
+        label((model.page+1)+(model.more?" +":""),146,176,TEXT,59);
+        search.drawTextBox();value.drawTextBox();
         super.drawScreen(mx,my,partial);
+        if(hover!=null)drawHoveringText(hover,mx,my);
     }
     private void arrow(int a,int b,int color){
         drawRect(a-6,b,a+6,b+1,color);
@@ -325,22 +280,24 @@ public final class ConsoleDashboard extends GuiScreen {
                     m.style()==1?1f:.36f,m.style()==1?.62f:1f,.84f,1f);
             }
             if(drawFlow&&rendered.size()==2&&!rendered.get(0).equals(rendered.get(1)))
-                flow(rendered.get(0),rendered.get(1));
+                flow(rendered.get(0),rendered.get(1),0x78f4d3);
         } finally {GlStateManager.enableDepth();GlStateManager.enableTexture2D();GlStateManager.popMatrix();}
     }
-    private static void flow(Vec3d from,Vec3d to){
+    static void flow(Vec3d from,Vec3d to,int color){
         Vec3d dir=to.subtract(from).normalize();
         Vec3d across=dir.crossProduct(new Vec3d(0,1,0)).normalize();
         if(across.x*across.x+across.y*across.y+across.z*across.z<.01)across=new Vec3d(1,0,0);
-        Vec3d tickA=to.subtract(dir.scale(.8)).add(across.scale(.32));
-        Vec3d tickB=to.subtract(dir.scale(.8)).subtract(across.scale(.32));
+        double length=Math.min(.38,from.distanceTo(to)*.22);
+        Vec3d tip=from.add(to.subtract(from).scale(.65));
+        Vec3d tickA=tip.subtract(dir.scale(length)).add(across.scale(length*.42));
+        Vec3d tickB=tip.subtract(dir.scale(length)).subtract(across.scale(length*.42));
         Tessellator t=Tessellator.getInstance();BufferBuilder v=t.getBuffer();
         v.begin(GL_LINES,DefaultVertexFormats.POSITION_COLOR);
-        vertex(v,from);vertex(v,to);
-        vertex(v,tickA);vertex(v,to);vertex(v,tickB);vertex(v,to);
+        vertex(v,from,color);vertex(v,to,color);
+        vertex(v,tickA,color);vertex(v,tip,color);vertex(v,tickB,color);vertex(v,tip,color);
         t.draw();
     }
-    private static void vertex(BufferBuilder v,Vec3d p){
-        v.pos(p.x,p.y,p.z).color(120,244,211,255).endVertex();
+    private static void vertex(BufferBuilder v,Vec3d p,int color){
+        v.pos(p.x,p.y,p.z).color(color>>16&255,color>>8&255,color&255,255).endVertex();
     }
 }

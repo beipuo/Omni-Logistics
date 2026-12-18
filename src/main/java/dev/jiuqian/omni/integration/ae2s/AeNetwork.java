@@ -55,29 +55,25 @@ public final class AeNetwork {
 
     /** A read-only snapshot of exact keyed availability, independent of a single powered operation. */
     public int stock(AEKey key) {
+        return (int)Math.min(Integer.MAX_VALUE,stockLong(key));
+    }
+
+    public long stockLong(AEKey key) {
         if (!live()) return -1;
-        long count = grid.getStorageService().getCachedInventory().get(key);
-        return (int) Math.max(0, Math.min(Integer.MAX_VALUE, count));
+        return Math.max(0,grid.getStorageService().getCachedInventory().get(key));
     }
 
     /** Bounded page of cache keys; each actual mutation must still use a powered keyed operation. */
     public <T extends AEKey> java.util.List<T> keys(Class<T> type,int offset,int page) {
         if(!live())return java.util.List.of();
-        var cached=grid.getStorageService().getCachedInventory();
-        int size=cached.size();if(size<=0)return java.util.List.of();
-        int start=Math.floorMod(offset,size),limit=Math.min(Math.max(page,1),512);
-        var iterator=cached.keySet().iterator();
-        for(int i=0;i<start&&iterator.hasNext();i++)iterator.next();
-        java.util.List<T> result=new java.util.ArrayList<>();
-        for(int i=0;i<limit;i++){
-            if(!iterator.hasNext())break;
-            AEKey key=iterator.next();
-            if(type.isInstance(key)&&cached.get(key)>0)result.add(type.cast(key));
-        }
-        return result;
+        return AeCatalogue.page(grid.getStorageService(),type,offset,page);
     }
 
     public int transfer(AEKey key, int requested, boolean insert, boolean simulate) {
+        return Math.toIntExact(transfer(key,(long)requested,insert,simulate));
+    }
+
+    public long transfer(AEKey key, long requested, boolean insert, boolean simulate) {
         return AeTransfer.run(requested, simulate, (count, mode) -> {
             if (!live()) return 0;
             var energy = grid.getEnergyService();

@@ -1,0 +1,19 @@
+{
+  "type": "forge:ore_shaped",
+  "pattern": [
+    " M ",
+    "MCM",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:nether_star"
+    },
+    "C": {
+      "item": "omnilogistics:netherite_upgrade"
+    }
+  },
+  "result": {
+    "item": "omnilogistics:creative_upgrade"
+  }
+}

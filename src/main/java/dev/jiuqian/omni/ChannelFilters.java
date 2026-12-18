@@ -26,8 +26,6 @@ public final class ChannelFilters extends GuiScreen {
     private final long ticket;
     private final int deviceFace;
     private final java.util.function.BiConsumer<Integer,Integer> scanRequest;
-    private final Consumer<NBTTagCompound> recipeDraft;
-    private NBTTagCompound pickedRecipe;
     private final int[] kinds = new int[RouteFilter.SIZE];
     private final ItemStack[] icons = new ItemStack[RouteFilter.SIZE];
     private final String[] labels = new String[RouteFilter.SIZE];
@@ -38,13 +36,13 @@ public final class ChannelFilters extends GuiScreen {
     private String error = "";
 
     public ChannelFilters(GuiScreen parent, NBTTagCompound initial, Consumer<NBTTagCompound> submit, long ticket,
-                          int face, java.util.function.BiConsumer<Integer,Integer> scanRequest, Consumer<NBTTagCompound> recipeDraft) {
+                          int face, java.util.function.BiConsumer<Integer,Integer> scanRequest, int slot) {
         this.parent = parent;
         this.submit = submit;
         this.ticket=ticket;
         this.deviceFace=face;
         this.scanRequest=scanRequest;
-        this.recipeDraft=recipeDraft;
+        selected=slot;
         draft = initial.copy();
         for (int i = 0; i < RouteFilter.SIZE; ++i) {
             kinds[i] = entry(i).getByte("K");
@@ -87,11 +85,6 @@ public final class ChannelFilters extends GuiScreen {
         try {
             NBTTagCompound newGhost;
             if (ingredient instanceof ItemStack stack) {
-                NBTTagCompound card=RecipeCardItem.ghostRecipe(stack);
-                if(card!=null&&!card.isEmpty()){
-                    pickedRecipe=card;error="";
-                    refresh();return;
-                }
                 newGhost=RouteFilter.itemGhost(stack);
             }
             else if (ingredient instanceof FluidStack fluid) newGhost = RouteFilter.fluidGhost(fluid);
@@ -109,7 +102,7 @@ public final class ChannelFilters extends GuiScreen {
     }
 
     private GuiButton button(int id, int row, int col, int width) {
-        GuiButton created = new GuiButton(id, x + col, y + row, width, 18, "");
+        GuiButton created = new NodeButton(id, x + col, y + row, width, 18, "");
         buttonList.add(created);
         return created;
     }
@@ -159,9 +152,10 @@ public final class ChannelFilters extends GuiScreen {
                 ? "mode_name" : "mode" + rule) : tr("empty");
         mode.enabled = present && kind != RouteFilter.GAS;
         deny.displayString = tr(chosen.getBoolean("D") ? "deny" : "allow");
-        deny.enabled = present;
+        deny.enabled = present&&!draft.getBoolean("Blacklist");
+        if(draft.getBoolean("Blacklist"))deny.displayString=tr("deny");
         any.displayString = tr(chosen.getBoolean("A") ? "any" : "all");
-        any.enabled = present && rule == FilterPolicy.SELECTED && !chosen.getBoolean("L");
+        any.enabled = present && rule == FilterPolicy.SELECTED;
         hand.displayString = tr("offhand_short");
         hand.visible = kind == RouteFilter.ITEM;
         hand.enabled = hand.visible;
@@ -177,11 +171,11 @@ public final class ChannelFilters extends GuiScreen {
         paths.setVisible(choose.visible && !chosen.hasKey("Rules"));
         if (!resource.getVisible()) resource.setFocused(false);
         if (!paths.getVisible()) paths.setFocused(false);
-        bankMode.displayString = tr(draft.getBoolean("All") ? "bank_all" : "bank_any");
+        bankMode.displayString = tr(draft.getBoolean("Blacklist")?"blacklist":draft.getBoolean("All")?"bank_all":"bank_any");
         scan.displayString=I18n.format("omni.ext.machine_scan");
         scan.enabled=scanRequest!=null;
         target.displayString=I18n.format("omni.ext.delivery")+(chosen.hasKey("T")?" *":"");
-        target.enabled=present&&!chosen.getBoolean("D");
+        target.enabled=present&&!chosen.getBoolean("D")&&!draft.getBoolean("Blacklist");
         save.enabled = valid != null;
     }
 
@@ -229,7 +223,6 @@ public final class ChannelFilters extends GuiScreen {
                 };
                 chosen.setByte("M", (byte) next);
                 chosen.removeTag("A");
-                chosen.removeTag("L");
                 chosen.removeTag("P");
                 chosen.removeTag("Rules");
                 write(selected, chosen);
@@ -259,10 +252,14 @@ public final class ChannelFilters extends GuiScreen {
             case 7 -> {
                 if (valid == null) return;
                 submit.accept(valid.copy());
-                if(pickedRecipe!=null)recipeDraft.accept(pickedRecipe.copy());
                 mc.displayGuiScreen(parent);
             }
-            case 8 -> {draft.setBoolean("All", !draft.getBoolean("All")); revalidate();}
+            case 8 -> {
+                if(draft.getBoolean("Blacklist")){draft.removeTag("Blacklist");draft.removeTag("All");}
+                else if(draft.getBoolean("All"))draft.setBoolean("Blacklist",true);
+                else draft.setBoolean("All",true);
+                revalidate();
+            }
             case 9 -> {
                 int slot = selected;
                 try {
@@ -316,7 +313,7 @@ public final class ChannelFilters extends GuiScreen {
             } else {
                 if (!icons[i].isEmpty()) itemRender.renderItemAndEffectIntoGUI(icons[i], r.x + 8, r.y + 3);
                 else drawCenteredString(fontRenderer, tr("icon" + chosen.getByte("K")), r.x + 17, r.y + 8, 0xffcfdee9);
-                boolean denied = chosen.getBoolean("D");
+                boolean denied = draft.getBoolean("Blacklist")||chosen.getBoolean("D");
                 drawString(fontRenderer, denied ? "-" : "+", r.x + 27, r.y + 14, denied ? 0xffff9a85 : 0xff97ead4);
             }
         }
@@ -328,8 +325,8 @@ public final class ChannelFilters extends GuiScreen {
                     x + 13, y + 136, 0xffb9e2db);
         }
         String help = help();
-        String footer = !error.isEmpty()?error:pickedRecipe!=null?I18n.format("omni.ext.card_selected"):help;
-        drawString(fontRenderer, fontRenderer.trimStringToWidth(footer, 242), x + 12, y + 168,
+        String footer = !error.isEmpty()?error:help;
+        drawString(fontRenderer, fontRenderer.trimStringToWidth(footer, 242), x + 12, y + 174,
                 error.isEmpty() ? 0xffafc1cd : 0xffffa48c);
         super.drawScreen(mx, my, partial);
         if (hovered >= 0) {
@@ -341,9 +338,9 @@ public final class ChannelFilters extends GuiScreen {
                 if (!keys.isEmpty()) tooltip.add(fontRenderer.trimStringToWidth(tr("tag_keys", keys), 240));
             }
             drawHoveringText(tooltip, mx, my);
-        } else if (mx >= x + 12 && mx < x + 256 && my >= y + 152 && my <= y + 164) {
-            List<String> helpLines = fontRenderer.listFormattedStringToWidth(help, 235);
-            if (entry(selected).getByte("M") == FilterPolicy.SELECTED && !entry(selected).getBoolean("L")) {
+        } else if (mx >= x + 12 && mx < x + 256 && my >= y + 172 && my <= y + 183) {
+            List<String> helpLines = fontRenderer.listFormattedStringToWidth(footer, 235);
+            if (entry(selected).getByte("M") == FilterPolicy.SELECTED) {
                 helpLines = new ArrayList<>(helpLines);
                 helpLines.addAll(fontRenderer.listFormattedStringToWidth(tr("operators"), 235));
             }
@@ -354,7 +351,7 @@ public final class ChannelFilters extends GuiScreen {
     private String help() {
         NBTTagCompound entry = entry(selected);
         if (entry.getByte("M") == FilterPolicy.SELECTED) {
-            return tr(entry.hasKey("Rules") ? "visual_ready" : entry.getBoolean("L") ? "legacy" : "nbt_paths");
+            return tr(entry.hasKey("Rules") ? "visual_ready" : "nbt_paths");
         }
         if (entry.getByte("M") == FilterPolicy.ORE) return tr("ore_name");
         if (kinds[selected] != RouteFilter.ITEM) return tr("registry_name");
@@ -404,7 +401,6 @@ public final class ChannelFilters extends GuiScreen {
             NBTTagCompound editing = entry(selected).copy();
             String input = paths.getText();
             if (!input.equals(editing.getString("P"))) {
-                editing.removeTag("L");
                 editing.setString("P", input);
                 write(selected, editing);
                 refresh();
