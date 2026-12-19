@@ -6,3 +6,5 @@
 *.class
 *.jar
 /run/
+!gradle/wrapper/gradle-wrapper.jar
+/temp/

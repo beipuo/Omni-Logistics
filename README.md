@@ -1,4 +1,4 @@
-# Omni Logistics 1.0.0
+# Omni Logistics 1.0.1
 
 面向《新星工程》Minecraft 1.12.2 的附着式物流。
 
@@ -27,6 +27,17 @@
 
 ## 生产构建
 
-在项目根目录用 PowerShell 7 执行 `pwsh -NoProfile -File .\build.ps1`。使用 GraalVM 25、本机 Cleanroom 0.6.13-alpha 开发包、MCP/SRG 映射及锁定版本的 HEI、AE2 Supergiant 1.2.5 和 Mekanism CE 10.0.5.222。依赖仅用于编译和重映射。
+使用 JDK 25 运行 Gradle，在项目根目录执行以下命令。
 
-产物位于 `build/libs/omnilogistics-1.0.0.jar`。构建检查生产回调映射、资源路径、图片尺寸和中英文键。该流程不启动游戏或服务器，也不测量实际 TPS 与吞吐。
+```powershell
+.\gradlew.bat clean build
+```
+
+Gradle Wrapper 9.7.1 加载 RetroFuturaGradle 2.0.3，按 Java 21 目标编译。Minecraft 1.12.2 使用 MCP stable 39。RFG 的 `reobfJar` 复用已编译的 Cleanroom 0.6.13-alpha 开发包和映射。校验任务使用 JDK 的 Class-File API 直接检查字节码。
+
+- 生产包为 `build/libs/omnilogistics-1.0.1.jar`。带 `-dev` 的 JAR 仅供开发使用。
+- 默认从本机《新星工程》mods 读取 AE2 Supergiant 1.2.5、HEI 4.38.1 和 Mekanism CE 10.0.5.222。可用 `-PmodsDir=D:/path/to/mods` 或分别用 `-PAeJar`、`-PHeiJar`、`-PMekJar` 指定位置。
+- 仍需本地 Gradle 缓存中的 Cleanroom 开发包、MCP 映射、authlib 1.5.25 和旧工具 AutoRenamingTool 2.0.18。具体默认路径见 [build.gradle](build.gradle)。可通过 `-PCleanroomDev`、`-PMappings`、`-PartJar` 覆盖相应文件。映射目录应包含 fields.csv、methods.csv，以及 rfg_srgs 下的 mcp-srg.srg 和 mcp.exc。
+- `verifyBuildInputs` 按 [输入摘要](gradle/inputs.properties) 核对九个文件，保留了旧工具的哈希检查。实际重映射由 RFG 执行。`check` 和 `build` 均执行 `verifyProduction`，通过 [Gradle 校验脚本](gradle/verification.gradle) 检查生产回调、类和资源清单、资源内容、贴图尺寸、模型引用、配方和语言键，并输出成品 SHA-256。
+
+依赖缓存完整后可执行 `.\gradlew.bat --offline clean build`。构建不会启动客户端或服务器。

@@ -1,0 +1,105 @@
+import groovy.json.JsonSlurper
+import java.lang.classfile.ClassFile
+import java.security.MessageDigest
+import java.util.zip.ZipFile
+import javax.imageio.ImageIO
+
+def requiredClasses = '''
+Omni NodeClient NodeInspection Upgrade NodeButton NodeTemplate NodeSignal SocketMesh
+ItemPort Relay Clip ClipItem ClipRender ClipFrames BulkPort Dispatch Edit Policy
+FilterPolicy HeiGhostPlugin Matrix MatrixPanel MatrixEdit NetworkBook RouteFilter
+SelectedNbt ChannelFilters FilterConditions FilterInventory WrenchItem ConsoleControl
+ConsoleDashboard RecipeSpec RecipeTransfer FreightStats FreightScheduler NetworkBlacklist
+EnergyPort NativeFreight WrenchArray integration/ae2s/AeCatalogue integration/ae2s/AeNetwork
+integration/ae2s/AeBridge integration/ports/ResourcePort OreSkin
+'''.tokenize()
+def callbacks = [
+    Clip: ['func_70071_h_', 'func_184230_a', 'func_70014_b', 'func_70037_a'],
+    NetworkBook: ['func_76184_a', 'func_189551_b'],
+    MatrixPanel: ['func_73863_a']
+]
+
+def production = tasks.named('reobfJar').flatMap { it.archiveFile }
+def resources = file('src/main/resources')
+def verifyProduction = tasks.register('verifyProduction') {
+    group = 'verification'
+    description = 'Check the remapped Omni jar against the source resources and production callbacks.'
+    inputs.file(production)
+    inputs.dir(resources)
+    doLast {
+        File archive = production.get().asFile
+        def keys = [:]
+        int images = 0
+        def fail = { message -> throw new GradleException(message.toString()) }
+        new ZipFile(archive).withCloseable { zip ->
+            def entries = zip.entries().findAll { !it.directory }*.name
+            def names = entries.toSet()
+            if (names.size() != entries.size()) fail('Duplicate archive entry')
+            def classes = names.findAll { it.endsWith('.class') }
+            classes.each { path ->
+                if (!(path ==~ /dev\/jiuqian\/omni\/[\w$\/]+\.class/) ||
+                        path.tokenize('/').last() =~ /(?i)Test|Probe/) {
+                    fail("Unexpected class: $path")
+                }
+            }
+            requiredClasses.each { name ->
+                if (!names.contains("dev/jiuqian/omni/${name}.class".toString())) fail("Missing class: $name")
+            }
+            callbacks.each { owner, expected ->
+                def entry = zip.getEntry("dev/jiuqian/omni/${owner}.class")
+                def model = ClassFile.of().parse(zip.getInputStream(entry).bytes)
+                def methods = model.methods().collect { it.methodName().stringValue() }
+                expected.each { method ->
+                    if (!methods.contains(method)) fail("Missing production callback: $owner.$method")
+                }
+            }
+
+            def expectedFiles = ['META-INF/MANIFEST.MF'] as Set
+            resources.eachFileRecurse(groovy.io.FileType.FILES) { source ->
+                String path = resources.toPath().relativize(source.toPath()).toString().replace(File.separator, '/')
+                if (!(path ==~ /assets\/omnilogistics\/[\w\/]+\.(png|json|lang)|mcmod\.info|pack\.mcmeta/)) {
+                    fail("Unexpected resource: $path")
+                }
+                expectedFiles.add(path)
+                def entry = zip.getEntry(path)
+                if (!entry) fail("Missing resource: $path")
+                if (!Arrays.equals(source.bytes, zip.getInputStream(entry).bytes)) fail("Changed resource: $path")
+                String base = source.name.take(source.name.lastIndexOf('.'))
+                if (path.endsWith('.png')) {
+                    int size = path.contains('/gui/') ? 256 : path.endsWith('/entity/clip_frame.png') ? 64 : 16
+                    def png = ImageIO.read(source)
+                    if (!png || png.width != size || png.height != size) fail("Bad dimensions: $path")
+                    images++
+                } else if (path.endsWith('.lang')) {
+                    def lang = [] as Set
+                    source.eachLine('UTF-8') { line ->
+                        if (line.contains('=') && !line.trim().startsWith('#')) {
+                            def key = line.substring(0, line.indexOf('='))
+                            if (!lang.add(key)) fail("Duplicate language key: $base.$key")
+                        }
+                    }
+                    keys[base] = lang
+                } else {
+                    def obj = new JsonSlurper().parse(source, 'UTF-8')
+                    if (obj instanceof Map && obj.textures) {
+                        obj.textures.values().each { texture ->
+                            def value = texture.startsWith('#') ? obj.textures[texture.substring(1)] : texture
+                            def id = value?.replaceFirst('^omnilogistics:', '')
+                            if (!zip.getEntry("assets/omnilogistics/textures/${id}.png")) fail("Unbound texture: $path / $texture")
+                        }
+                    }
+                    if (path.contains('/recipes/') && obj.result.item != "omnilogistics:$base") {
+                        fail("Unexpected recipe output: $path")
+                    }
+                }
+            }
+            def actual = names - classes
+            if (actual != expectedFiles) fail("Extra files: ${actual - expectedFiles}, missing: ${expectedFiles - actual}")
+            if (images != 8) fail("Expected 8 PNGs, found $images")
+            if (!keys.en_us || keys.en_us != keys.zh_cn) fail('Language key mismatch')
+            logger.lifecycle("Verified ${classes.size()} classes, ${expectedFiles.size()-1} resources, $images PNGs, ${keys.en_us.size()} keys per language.")
+        }
+        logger.lifecycle("SHA-256 ${archive.name}: " + MessageDigest.getInstance('SHA-256').digest(archive.bytes).encodeHex())
+    }
+}
+tasks.named('check') { dependsOn verifyProduction }

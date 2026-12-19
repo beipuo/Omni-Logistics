@@ -1,0 +1,96 @@
+import java.security.MessageDigest
+plugins {
+    id 'java'
+    id 'com.gtnewhorizons.retrofuturagradle' version '2.0.3'
+}
+group = 'dev.jiuqian'
+version = mod_version
+minecraft {
+    mcVersion.set(minecraft_version)
+    mcpMappingChannel.set('stable')
+    mcpMappingVersion.set(mapping_version)
+}
+java.toolchain.languageVersion = JavaLanguageVersion.of(25)
+
+def cache = new File(gradle.gradleUserHomeDir, 'caches')
+def mods = file(providers.gradleProperty('modsDir').getOrElse('D:/MinecraftInstanceAxo/profiles/NovaEngineering-World/mods'))
+def inputFile = { name, fallback -> file(findProperty(name) ?: fallback) }
+def pins = new Properties()
+file('gradle/inputs.properties').withInputStream { pins.load(it) }
+def locked = [
+    CleanroomDev: inputFile('CleanroomDev', new File(cache, 'neoformruntime/intermediate_results/recompile_10077d7a283de838bcaf64d5a7ed1ce88732b06b_output.jar')),
+    Mappings: inputFile('Mappings', new File(cache, "minecraft/de/oceanlabs/mcp/mcp_stable/${mapping_version}/rfg_srgs/mcp-srg.srg")),
+    AeJar: inputFile('AeJar', new File(mods, "AppliedEnergistics2-Supergiant-${ae2s_version}.jar")),
+    HeiJar: inputFile('HeiJar', new File(mods, "HadEnoughItems_1.12.2-${hei_version}.jar")),
+    MekJar: inputFile('MekJar', new File(mods, "Mekanism-CE-Unofficial-All-${mek_version}.jar")),
+    tools: inputFile('artJar', new File(cache, "modules-2/files-2.1/net.neoforged/AutoRenamingTool/2.0.18/59bd788e0a1bd339256711dee40015a62cdf3cd2/AutoRenamingTool-2.0.18-all.jar"))
+]
+def mcpDir = locked.Mappings.parentFile.parentFile
+locked.fields = new File(mcpDir, 'fields.csv')
+locked.methods = new File(mcpDir, 'methods.csv')
+locked.exceptions = new File(locked.Mappings.parentFile, 'mcp.exc')
+
+def verifyInputs = tasks.register('verifyBuildInputs') {
+    group = 'verification'
+    doLast {
+        locked.each { key, path ->
+            if (!path.isFile()) throw new GradleException("Missing ${key}: ${path}")
+            def digest = MessageDigest.getInstance('SHA-256')
+            path.eachByte(65536) { bytes, count -> digest.update(bytes, 0, count) }
+            if (!digest.digest().encodeHex().toString().equalsIgnoreCase(pins[key])) {
+                throw new GradleException("Unverified build input: ${path}")
+            }
+        }
+    }
+}
+
+// Cleanroom supplies the patched Minecraft/Forge classes used by the target pack.
+configurations {
+    cleanroomApi { canBeConsumed = false; transitive = false }
+}
+repositories { mavenCentral() }
+dependencies {
+    cleanroomApi files(locked.CleanroomDev, locked.AeJar, locked.HeiJar, locked.MekJar)
+    cleanroomApi 'com.google.guava:guava:33.6.0-jre'
+    cleanroomApi 'com.google.code.gson:gson:2.14.0'
+    cleanroomApi 'org.apache.commons:commons-lang3:3.20.0'
+    cleanroomApi 'com.google.code.findbugs:jsr305:3.0.2'
+    cleanroomApi 'org.jetbrains:annotations:26.0.2-1'
+    cleanroomApi 'it.unimi.dsi:fastutil:8.5.18'
+    cleanroomApi 'io.netty:netty-buffer:4.2.15.Final'
+    cleanroomApi 'io.netty:netty-common:4.2.15.Final'
+    cleanroomApi 'io.netty:netty-transport:4.2.15.Final'
+    cleanroomApi 'org.apache.logging.log4j:log4j-api:2.26.0'
+    cleanroomApi 'org.apache.logging.log4j:log4j-core:2.26.0'
+    cleanroomApi files(new File(cache, 'modules-2/files-2.1/com.mojang/authlib/1.5.25/9834cdf236c22e84b946bba989e2f94ef5897c3c/authlib-1.5.25.jar'))
+}
+sourceSets.main.compileClasspath = configurations.cleanroomApi
+tasks.named('compileJava', JavaCompile) {
+    dependsOn verifyInputs
+    options.encoding = 'UTF-8'
+    options.release = 21
+    options.compilerArgs.add('-proc:none')
+}
+
+tasks.named('reobfJar') {
+    srg.set(locked.Mappings)
+    fieldCsv.set(locked.fields)
+    methodCsv.set(locked.methods)
+    exceptorCfg.set(locked.exceptions)
+    recompMcJar.set(locked.CleanroomDev)
+    referenceClasspath.setFrom(configurations.cleanroomApi)
+}
+tasks.withType(AbstractArchiveTask).configureEach {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
+apply from: 'gradle/verification.gradle'
+
+// The verified Cleanroom jar and SRG files replace the stock Forge recompilation.
+sourceSets.test.compileClasspath = sourceSets.main.output + configurations.cleanroomApi + configurations.testCompileClasspath
+sourceSets.test.runtimeClasspath = sourceSets.test.output + sourceSets.main.output + configurations.cleanroomApi + configurations.testRuntimeClasspath
+afterEvaluate {
+    tasks.named('reobfJar') {
+        setDependsOn([tasks.named('jar'), verifyInputs])
+    }
+}
