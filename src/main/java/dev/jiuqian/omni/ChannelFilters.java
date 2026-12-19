@@ -121,9 +121,9 @@ public final class ChannelFilters extends GuiScreen {
         button(6, 184, 12, 116).displayString = tr("cancel");
         save = button(7, 184, 140, 116);
         save.displayString = tr("done");
-        resource = new GuiTextField(20, fontRenderer, x + 13, y + 113, 114, 16);
+        resource = new OreSkin.Field(20, fontRenderer, x + 13, y + 113, 114, 16);
         resource.setMaxStringLength(96);
-        paths = new GuiTextField(21, fontRenderer, x + 13, y + 133, 114, 16);
+        paths = new OreSkin.Field(21, fontRenderer, x + 13, y + 133, 114, 16);
         choose = button(9, 132, 140, 116);
         scan = button(11,153,12,116);
         target = button(12,153,140,116);
@@ -295,26 +295,23 @@ public final class ChannelFilters extends GuiScreen {
 
     @Override public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
-        drawRect(x, y, x + WIDTH, y + HEIGHT, 0xf4111c25);
-        drawRect(x, y, x + WIDTH, y + 2, 0xff5fe4dc);
-        drawString(fontRenderer, tr("title"), x + 12, y + 9, 0xff5fe4dc);
+        OreSkin.PANEL.blit(x, y, x + WIDTH, y + HEIGHT);
+        drawString(fontRenderer, tr("title"), x + 12, y + 9, 0xff86d562);
         String label = labels[selected].isEmpty() ? tr("empty") : labels[selected];
-        drawString(fontRenderer, fontRenderer.trimStringToWidth(tr("slot", selected + 1, label), 242), x + 12, y + 55, 0xffd4e2ea);
+        drawString(fontRenderer, fontRenderer.trimStringToWidth(tr("slot", selected + 1, label), 242), x + 12, y + 55, 0xffd0c5c0);
         int hovered = -1;
         for (int i = 0; i < RouteFilter.SIZE; i++) {
             var r = ghostArea(i);
             if (r.contains(mx, my)) hovered = i;
-            drawRect(r.x, r.y, r.x + r.width, r.y + r.height,
-                    selected == i ? 0xff50c8bf : 0xff506278);
-            drawRect(r.x + 1, r.y + 1, r.x + r.width - 1, r.y + r.height - 1, 0xff1a2938);
+            (selected == i?OreSkin.SELECTED:OreSkin.SLOT).blit(r.x, r.y, r.x + r.width, r.y + r.height);
             NBTTagCompound chosen = entry(i);
             if (chosen.isEmpty()) {
-                drawCenteredString(fontRenderer, Integer.toString(i + 1), r.x + 18, r.y + 9, 0xff7f97a8);
+                drawCenteredString(fontRenderer, Integer.toString(i + 1), r.x + 18, r.y + 9, 0xffaba09c);
             } else {
                 if (!icons[i].isEmpty()) itemRender.renderItemAndEffectIntoGUI(icons[i], r.x + 8, r.y + 3);
-                else drawCenteredString(fontRenderer, tr("icon" + chosen.getByte("K")), r.x + 17, r.y + 8, 0xffcfdee9);
+                else drawCenteredString(fontRenderer, tr("icon" + chosen.getByte("K")), r.x + 17, r.y + 8, 0xffd0c5c0);
                 boolean denied = draft.getBoolean("Blacklist")||chosen.getBoolean("D");
-                drawString(fontRenderer, denied ? "-" : "+", r.x + 27, r.y + 14, denied ? 0xffff9a85 : 0xff97ead4);
+                drawString(fontRenderer, denied ? "-" : "+", r.x + 27, r.y + 14, denied ? 0xffff925b : 0xff86d562);
             }
         }
         resource.drawTextBox();
@@ -322,12 +319,12 @@ public final class ChannelFilters extends GuiScreen {
         if (entry(selected).hasKey("Rules", 9)) {
             int n = entry(selected).getTagList("Rules", 10).tagCount();
             drawString(fontRenderer, fontRenderer.trimStringToWidth(tr("condition_count", n), 115),
-                    x + 13, y + 136, 0xffb9e2db);
+                    x + 13, y + 136, 0xff86d562);
         }
         String help = help();
         String footer = !error.isEmpty()?error:help;
         drawString(fontRenderer, fontRenderer.trimStringToWidth(footer, 242), x + 12, y + 174,
-                error.isEmpty() ? 0xffafc1cd : 0xffffa48c);
+                error.isEmpty() ? 0xffd0c5c0 : 0xffff925b);
         super.drawScreen(mx, my, partial);
         if (hovered >= 0) {
             List<String> tooltip = new ArrayList<>();

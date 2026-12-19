@@ -63,16 +63,19 @@ public final class ClipFrames {
     }
 
     static AxisAlignedBB hitbox(Clip clip){return boxes.get(clip);}
+    private static double scale(Rect rect){
+        return Math.min(1,Math.min(rect.r-rect.l,rect.t-rect.b)/(SCALE*.65));
+    }
     private static AxisAlignedBB socket(Key key,Face face){
         var rect=face.rect;
         double u=(rect.l+rect.r)*.5/SCALE,v=(rect.b+rect.t)*.5/SCALE;
-        double radius=.22*Math.min(1,Math.min(rect.r-rect.l,rect.t-rect.b)/(SCALE*.65));
+        double radius=SocketMesh.SIZE*.5*scale(rect);
         double plane=(double)face.plane/SCALE+
-                (key.side.getAxisDirection()==EnumFacing.AxisDirection.POSITIVE?.05:-.05);
+                (key.side.getAxisDirection()==EnumFacing.AxisDirection.POSITIVE?1:-1)*(ClipRender.LIFT+radius);
         AxisAlignedBB box=switch(key.side.getAxis()){
-            case X->new AxisAlignedBB(plane-.05,v-radius,u-radius,plane+.05,v+radius,u+radius);
-            case Y->new AxisAlignedBB(u-radius,plane-.05,v-radius,u+radius,plane+.05,v+radius);
-            case Z->new AxisAlignedBB(u-radius,v-radius,plane-.05,u+radius,v+radius,plane+.05);
+            case X->new AxisAlignedBB(plane-radius,v-radius,u-radius,plane+radius,v+radius,u+radius);
+            case Y->new AxisAlignedBB(u-radius,plane-radius,v-radius,u+radius,plane+radius,v+radius);
+            case Z->new AxisAlignedBB(u-radius,v-radius,plane-radius,u+radius,v+radius,plane+radius);
         };
         return box.offset(key.host);
     }
@@ -189,7 +192,7 @@ public final class ClipFrames {
             }
         }
         Mesh result=new Mesh((double)own.plane/SCALE,(rect.l+rect.r)*.5/SCALE,(rect.b+rect.t)*.5/SCALE,
-                Math.min(1,Math.min(rect.r-rect.l,rect.t-rect.b)/(double)(SCALE*.65)),border(rect,joined));
+                scale(rect),border(rect,joined));
         if(current==clip.world&&faces.get(self)==own)cache.put(self,result);
         return result;
     }

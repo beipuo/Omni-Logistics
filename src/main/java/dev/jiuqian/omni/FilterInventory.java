@@ -48,13 +48,12 @@ final class FilterInventory extends GuiScreen {
 
     @Override public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
-        drawRect(x, y, x + 216, y + 150, 0xf4111c25);
-        drawRect(x, y, x + 216, y + 2, 0xff5fe4dc);
-        drawString(fontRenderer, FilterConditions.tr("inventory_title"), x + 15, y + 9, 0xff6ee8dd);
+        OreSkin.PANEL.blit(x, y, x + 216, y + 150);
+        drawString(fontRenderer, FilterConditions.tr("inventory_title"), x + 15, y + 9, 0xff86d562);
         int hover = hit(mx, my);
         for (int i = 0; i <= 36; i++) {
             int sx = left(i), sy = top(i);
-            drawRect(sx, sy, sx + 18, sy + 18, i == hover ? 0xff47796d : 0xff354757);
+            (i == hover?OreSkin.SELECTED:OreSkin.SLOT).blit(sx, sy, sx + 18, sy + 18);
             ItemStack stack = stack(i);
             if (!stack.isEmpty()) {
                 RenderHelper.enableGUIStandardItemLighting();
@@ -62,7 +61,7 @@ final class FilterInventory extends GuiScreen {
                 RenderHelper.disableStandardItemLighting();
             }
         }
-        drawString(fontRenderer, FilterConditions.tr("offhand_label"), x + 39, top(36) + 5, 0xffb2c2cf);
+        drawString(fontRenderer, FilterConditions.tr("offhand_label"), x + 39, top(36) + 5, 0xffd0c5c0);
         super.drawScreen(mx, my, partial);
         if (hover >= 0 && !stack(hover).isEmpty()) renderToolTip(stack(hover), mx, my);
     }

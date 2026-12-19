@@ -1,6 +1,6 @@
 param(
  [string]$GradleHome = "$HOME\.gradle",
- [string]$AeJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\AppliedEnergistics2-Supergiant-1.2.0.jar',
+ [string]$AeJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\AppliedEnergistics2-Supergiant-1.2.5.jar',
  [string]$HeiJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\HadEnoughItems_1.12.2-4.38.1.jar',
  [string]$MekJar = 'D:\MinecraftInstanceAxo\profiles\NovaEngineering-World\mods\Mekanism-CE-Unofficial-All-10.0.5.222.jar',
  [string]$CleanroomDev = '',
@@ -33,7 +33,7 @@ function pin($path,$expected) {
 }
 pin $CleanroomDev '8C125695DA3732E16E94EAD22F991FE517C7C0CBB2C1EEF33DFDB6124F081782'
 pin $Mappings '3ECD63CDACFDE709D061203C63D4FBE4EB07DF488BABB6E9BBC91CD9F000BFCA'
-pin $AeJar '856B163A469F5985ACBBE8B1EB4B4678009D9FAE8ED1F886484EDAD1DD90F0D0'
+pin $AeJar '98DC26D03FA61CBC8FD6366C185B46E79196E7634C56F8EB3FE2FB474B16AFA5'
 pin $tools '64ECE9706E5B111CEBCB662D4EAB56BA6B9B9B3B4BEE1766382352FE02A6A7F3'
 pin $HeiJar 'F61D5387728ADFB36B07FD8426CE43D9E0F0926C9412F5740B2B0F3DBB587998'
 pin $MekJar '932D06D5A8B557D1A7FA787DCA05A6BB952BEB043398BB3EE5117D7E721D91CA'
@@ -53,7 +53,7 @@ $cp = @(
  artifact io.netty netty-transport 4.2.15.Final
  artifact org.apache.logging.log4j log4j-api 2.26.0
  artifact org.apache.logging.log4j log4j-core 2.26.0
- artifact com.mojang authlib 1.5.25
+ "$cache\modules-2\files-2.1\com.mojang\authlib\1.5.25\9834cdf236c22e84b946bba989e2f94ef5897c3c\authlib-1.5.25.jar"
 )
 $work = "build\local-$([guid]::NewGuid().ToString('N').Substring(0,8))"
 $classes = "$work\classes"

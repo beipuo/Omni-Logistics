@@ -31,7 +31,7 @@ final class RuleTargetPanel extends GuiScreen {
 
     private String tr(String k,Object... a){return I18n.format("omni.ext."+k,a);}
     private GuiTextField field(int id,int row,int len,String value){
-        GuiTextField t=new GuiTextField(id,fontRenderer,x+134,y+row,144,17);
+        GuiTextField t=new OreSkin.Field(id,fontRenderer,x+134,y+row,144,17);
         t.setMaxStringLength(len);t.setText(value);return t;
     }
     private GuiButton button(int id,int cx,int cy,int w,String text){
@@ -84,20 +84,20 @@ final class RuleTargetPanel extends GuiScreen {
     }
 
     @Override public void drawScreen(int mx,int my,float delta){
-        drawDefaultBackground();drawRect(x,y,x+290,y+212,0xf4111c25);
-        drawString(fontRenderer,tr("delivery"),x+12,y+8,0xff6ee8dd);
+        drawDefaultBackground();OreSkin.PANEL.blit(x,y,x+290,y+212);
+        drawString(fontRenderer,tr("delivery"),x+12,y+8,0xff86d562);
         line("recv_face",30);
         if(slots.getVisible())line(kind==RouteFilter.GAS?"gas_tanks":"slot_numbers",53);
         if(division.visible)line("distribution",75);
         line("keep_stock",98);line("max_stock",120);line("move_limit",142);
         for(GuiTextField f:fields()) f.drawTextBox();
         String help=tr(error?"bad_target":kind==RouteFilter.ITEM?"target_help":kind==RouteFilter.GAS?"gas_help":"stock_help");
-        drawString(fontRenderer,fontRenderer.trimStringToWidth(help,266),x+12,y+163,error?0xffff9a85:0xffafc1cd);
+        drawString(fontRenderer,fontRenderer.trimStringToWidth(help,266),x+12,y+163,error?0xffff925b:0xffd0c5c0);
         super.drawScreen(mx,my,delta);
         if(mx>=x+12&&mx<x+280&&my>=y+160&&my<y+176)drawHoveringText(fontRenderer.listFormattedStringToWidth(help,232),mx,my);
     }
 
-    private void line(String key,int row){drawString(fontRenderer,fontRenderer.trimStringToWidth(tr(key),118),x+12,y+row,0xffd4e2ea);}
+    private void line(String key,int row){drawString(fontRenderer,fontRenderer.trimStringToWidth(tr(key),118),x+12,y+row,0xffd0c5c0);}
     private java.util.List<GuiTextField> fields(){return java.util.List.of(slots,keep,stock,limit);}
     @Override protected void mouseClicked(int mx,int my,int key)throws IOException{
         for(GuiTextField f:fields())if(f.getVisible())f.mouseClicked(mx,my,key);super.mouseClicked(mx,my,key);

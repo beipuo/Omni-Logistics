@@ -21,7 +21,7 @@ import static dev.jiuqian.omni.NodeButton.*;
 @SideOnly(Side.CLIENT)
 public final class MatrixPanel extends GuiScreen {
     static final int W=312,H=232;
-    private static final int TEXT=0xffe2eff4,MUTED=0xffa1bbca;
+    private static final int TEXT=0xfffcf5f1,MUTED=0xffd0c5c0;
     private enum Page { HOME, TITLE, UPGRADES, TOOLS, PASTE, DIMENSION, NETWORK, BRIDGE, LIMITS, DIRTY, CONFIRM }
     private Page page=Page.HOME,previous=Page.HOME;
     private MatrixEdit.View model;
@@ -123,7 +123,7 @@ public final class MatrixPanel extends GuiScreen {
         b.enabled=enabled&&!waiting;buttonList.add(b);return b;
     }
     private void input(int id,int u,int v,int w,int max,String text,boolean enabled){
-        var f=new GuiTextField(id,fontRenderer,x+u,y+v,w,14);
+        var f=new OreSkin.Field(id,fontRenderer,x+u,y+v,w,14);
         f.setMaxStringLength(max);f.setText(text);
         f.setEnabled(enabled&&!waiting);f.setTextColor(TEXT);fields.add(f);
     }
@@ -163,7 +163,7 @@ public final class MatrixPanel extends GuiScreen {
                 boolean send=selected?sending():(bits&32)!=0;
                 var tab=add(100+i,8+33*i,29,32,20,""+(i+1),!selected||edit)
                         .mark(selected?MINT:0).hint(tr("header",i+1,channelName(i))+" / "+tr(on?(send?"send":"receive"):"off")+(selected?"\n"+tr("rename_hint"):""));
-                tab.dot=(bits&64)!=0?RED:on?(send?AMBER:MINT):0xff607886;
+                tab.dot=(bits&64)!=0?RED:on?(send?AMBER:MINT):0xffaba09c;
             }
             add(1,8,53,47,18,tr(data.getBoolean("On")?"on":"off"),edit).mark(data.getBoolean("On")?MINT:0);
             add(2,58,53,48,18,tr(sending()?"send":"receive"),edit).mark(sending()?AMBER:MINT).hint(tr("direction_help"));
@@ -536,7 +536,7 @@ public final class MatrixPanel extends GuiScreen {
         if(sending())text("t",292,80,12,MUTED);
         else text(tr("priority"),169,80,75,MUTED);
         text(tr("tag"),9,102,32,MUTED);
-        drawRect(x+194,y+117,x+306,y+203,0xff182c39);
+        OreSkin.ROW.blit(x+194,y+117,x+306,y+203);
         var filter=data.getCompoundTag("Filter");
         String tooltip=mx>=x+246&&mx<x+304&&my>=y+75&&my<y+94
                 ?sending()?tr("delay_range",model.tier.minDelay):tr("priority_help"):"";
@@ -547,8 +547,8 @@ public final class MatrixPanel extends GuiScreen {
             boolean deny=filter.getBoolean("Blacklist")||n.getBoolean("D");
             int color=deny?RED:MINT;
             int u=area.x,v=area.y;
-            drawRect(u,v,u+area.width,v+area.height,hover?0xff426676:0xff0e1e29);
-            if(n.isEmpty())drawCenteredString(fontRenderer,""+(i+1),u+15,v+6,0xff7994a4);
+            (hover?OreSkin.SELECTED:OreSkin.SLOT).blit(u,v,u+area.width,v+area.height);
+            if(n.isEmpty())drawCenteredString(fontRenderer,""+(i+1),u+15,v+6,0xffaba09c);
             else{
                 if(ghosts[i].isEmpty())text(I18n.format("omni.filters.icon"+n.getByte("K")),u-x+7,v-y+7,16,TEXT);
                 else icon(ghosts[i],u+4,v+2);
@@ -570,7 +570,7 @@ public final class MatrixPanel extends GuiScreen {
             ItemStack item=stack(i);
             boolean card=page==Page.UPGRADES&&Upgrade.of(item)!=Upgrade.BASE;
             int u=rect.x,v=rect.y;
-            drawRect(u,v,u+rect.width,v+rect.height,i==picked?0xff407f76:i==hover?0xff456073:card?0xff234844:0xff243743);
+            (i==picked||i==hover?OreSkin.SELECTED:card?OreSkin.ROW:OreSkin.SLOT).blit(u,v,u+rect.width,v+rect.height);
             if(!item.isEmpty()&&(i!=picked||item.getCount()>1)){
                 String count=i!=picked?null:item.getCount()==2?"":Integer.toString(item.getCount()-1);
                 icon(item,u+1,v,true,count);
@@ -579,13 +579,11 @@ public final class MatrixPanel extends GuiScreen {
     }
     private String details(int mx,int my){
         text(tr("page_"+page.name().toLowerCase(Locale.ROOT)),12,10,285,MINT);
-        drawRect(x+9,y+24,x+303,y+25,0xff334b5c);
         switch(page){
             case UPGRADES -> {
                 var rect=cardSlot();
                 boolean hover=rect.contains(mx,my);
-                drawRect(rect.x,rect.y,rect.x+36,rect.y+36,canInstall()&&(hover||picked>=0)?MINT:0xff4d6976);
-                drawRect(rect.x+1,rect.y+1,rect.x+35,rect.y+35,0xff182b37);
+                (canInstall()&&(hover||picked>=0)?OreSkin.SELECTED:OreSkin.SLOT).blit(rect.x,rect.y,rect.x+36,rect.y+36);
                 if(!installed.isEmpty())icon(installed,rect.x+10,rect.y+10);
                 else drawCenteredString(fontRenderer,"+",rect.x+18,rect.y+14,MUTED);
                 int candidate=picked>=0?picked:inventoryHit(mx,my);
@@ -595,7 +593,7 @@ public final class MatrixPanel extends GuiScreen {
                 text(preview?tr("card_preview",tierName(shown)):tierName(shown),73,31,230,preview?AMBER:MINT);
                 for(int i=0;i<3;i++){
                     int u=73+i*77;
-                    drawRect(x+u,y+46,x+u+73,y+75,0xff192f3c);
+                    OreSkin.ROW.blit(x+u,y+46,x+u+73,y+75);
                     text(tr("m"+i),u+4,49,65,MUTED);
                     String unit=i==1?" mB":i==2?" RF":"";
                     text(shown.formula(i)+unit,u+4,62,65,preview?AMBER:TEXT);
@@ -651,9 +649,7 @@ public final class MatrixPanel extends GuiScreen {
 
     @Override public void drawScreen(int mx,int my,float partial){
         drawDefaultBackground();
-        drawRect(x-1,y-1,x+W+1,y+H+1,0xff435865);
-        drawRect(x,y,x+W,y+H,0xff101e29);
-        drawRect(x,y,x+W,y+2,0xff57cfc3);
+        OreSkin.PANEL.blit(x,y,x+W,y+H);
         String tip=page==Page.HOME?home(mx,my):details(mx,my);
         if(inventoryVisible())inventory(mx,my);
         String status=warning;

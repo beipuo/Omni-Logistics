@@ -2,7 +2,6 @@ package dev.jiuqian.omni;
 
 import java.util.StringJoiner;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Gui;
 import net.minecraft.client.renderer.block.model.ModelResourceLocation;
 import net.minecraft.client.resources.I18n;
 import net.minecraft.item.Item;
@@ -143,8 +142,8 @@ public final class NodeClient {
         var data=tool.getSubCompound(WrenchItem.DATA);
         if(data!=null && data.hasKey("Link",10))title+="  / ME";
         if(mode==WrenchItem.ARRAY && data!=null && data.getBoolean("UseTemplate"))title+="  + "+I18n.format("omni.wrench.template");
-        int color=switch(mode){case WrenchItem.ARRAY->0xfff2b86d;case WrenchItem.COPY->0xff92dfa4;
-            case WrenchItem.SUPPLY->0xffb9a5ff;default->0xff62ddd6;};
+        int color=switch(mode){case WrenchItem.ARRAY->0xffffd953;case WrenchItem.COPY->0xff86d562;
+            case WrenchItem.SUPPLY->0xffa0e081;default->0xff86d562;};
         String detail="",identity="",lanes="";
         if(mc.objectMouseOver!=null&&mc.objectMouseOver.entityHit instanceof Clip clip){
             detail=I18n.format("omni.indicator."+NodeSignal.state(clip.signal()));
@@ -159,12 +158,12 @@ public final class NodeClient {
         var font=mc.fontRenderer;
         int maxWidth=Math.min(205,event.getResolution().getScaledWidth()-24);
         var rows=java.util.List.of(title,identity,lanes,detail);
-        int[] colors={color,0xffe3edf2,0xffb9d6e4,0xff94b3ca};
+        int[] colors={color,0xfffcf5f1,0xffd0c5c0,0xffd0c5c0};
         int h=5,w=0;
         for(var row:rows)if(!row.isEmpty()){h+=12;w=Math.max(w,font.getStringWidth(row));}
         int y=event.getResolution().getScaledHeight()-69-h;
-        Gui.drawRect(5,y,18+Math.min(maxWidth,w),y+h,0xe0101d28);
-        Gui.drawRect(5,y,7,y+h,color);
+        OreSkin.PANEL.blit(5,y,18+Math.min(maxWidth,w),y+h);
+        OreSkin.icon(5,y,2,h,color,false);
         for(int i=0;i<rows.size();i++)if(!rows.get(i).isEmpty()){
             font.drawStringWithShadow(font.trimStringToWidth(rows.get(i),maxWidth),11,y+4,colors[i]);y+=12;
         }

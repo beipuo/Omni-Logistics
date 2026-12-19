@@ -27,6 +27,6 @@
 
 ## 生产构建
 
-在项目根目录用 PowerShell 7 执行 `pwsh -NoProfile -File .\build.ps1`。使用 GraalVM 25、本机 Cleanroom 0.6.13-alpha 开发包、MCP/SRG 映射及锁定版本的 HEI、AE2 Supergiant 1.2.0 和 Mekanism CE 10.0.5.222。依赖仅用于编译和重映射。
+在项目根目录用 PowerShell 7 执行 `pwsh -NoProfile -File .\build.ps1`。使用 GraalVM 25、本机 Cleanroom 0.6.13-alpha 开发包、MCP/SRG 映射及锁定版本的 HEI、AE2 Supergiant 1.2.5 和 Mekanism CE 10.0.5.222。依赖仅用于编译和重映射。
 
 产物位于 `build/libs/omnilogistics-1.0.0.jar`。构建检查生产回调映射、资源路径、图片尺寸和中英文键。该流程不启动游戏或服务器，也不测量实际 TPS 与吞吐。

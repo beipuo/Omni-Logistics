@@ -47,7 +47,7 @@ try {
    if ($relative.Contains('/recipes/') -and $obj.result.item -ne "omnilogistics:$($source.BaseName)") {throw "Unexpected recipe output"}
   }
  }
- if ($images -ne 6 -or $entries.Count -ne $resources.Count + $classes.Count + 1) {throw 'Unexpected asset count'}
+ if ($images -ne 8 -or $entries.Count -ne $resources.Count + $classes.Count + 1) {throw 'Unexpected asset count'}
  if (Compare-Object $keys.en_us $keys.zh_cn) {throw 'Language key mismatch'}
  foreach ($lang in $keys.Values) { if ( ($lang | Group-Object | Where-Object Count -gt 1) ) {throw 'Duplicate language key'} }
  Write-Host "Verified: $($classes.Count) Omni classes, $($resources.Count) unchanged resources, $images PNGs, $($keys.en_us.Count) keys per language; no dependency classes or nested JARs."

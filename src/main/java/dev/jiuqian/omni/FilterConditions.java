@@ -80,10 +80,10 @@ final class FilterConditions extends GuiScreen {
     @Override public void initGui() {
         x = (width - WIDTH) / 2;
         y = (height - HEIGHT) / 2;
-        search = new GuiTextField(100, fontRenderer, x + 10, y + 27, LEFT, 16);
+        search = new OreSkin.Field(100, fontRenderer, x + 10, y + 27, LEFT, 16);
         search.setMaxStringLength(96);
         search.setText(query);
-        value = new GuiTextField(101, fontRenderer, x + 10, y + 180, 141, 16);
+        value = new OreSkin.Field(101, fontRenderer, x + 10, y + 180, 141, 16);
         value.setMaxStringLength(4096);
         value.setText(valueText);
         previous = button(0, 10, 156, 25, "previous");
@@ -251,17 +251,15 @@ final class FilterConditions extends GuiScreen {
     }
 
     private void row(String label, int tx, int ty, int w, boolean selected, boolean hover) {
-        drawRect(x + tx, y + ty, x + tx + w, y + ty + ROW - 1,
-                selected ? 0xff35645e : hover ? 0xff334756 : 0xff202f3c);
-        line(label, tx + 3, ty + 2, w - 6, 0xffe2edf3);
+        (selected||hover?OreSkin.SELECTED:OreSkin.ROW).blit(x + tx, y + ty, x + tx + w, y + ty + ROW - 1);
+        line(label, tx + 3, ty + 2, w - 6, 0xfffcf5f1);
     }
 
     @Override public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
-        drawRect(x, y, x + WIDTH, y + HEIGHT, 0xf4111c25);
-        drawRect(x, y, x + WIDTH, y + 2, 0xff5fe4dc);
-        line(tr(ore ? "ore_title" : "nbt_title"), 10, 9, LEFT, 0xff6ee8dd);
-        line(tr("search"), 160, 9, 138, 0xffb2c2cf);
+        OreSkin.PANEL.blit(x, y, x + WIDTH, y + HEIGHT);
+        line(tr(ore ? "ore_title" : "nbt_title"), 10, 9, LEFT, 0xff86d562);
+        line(tr("search"), 160, 9, 138, 0xffd0c5c0);
         search.drawTextBox();
         value.drawTextBox();
         String hover = "";
@@ -280,23 +278,23 @@ final class FilterConditions extends GuiScreen {
         }
         if (visible.isEmpty()) {
             line(tr((ore ? names.isEmpty() : leaves.isEmpty()) ? "no_choices" : "no_results"),
-                    11, TOP + 3, LEFT - 4, 0xffffb19c);
+                    11, TOP + 3, LEFT - 4, 0xffff925b);
         }
-        line((page + 1) + " / " + pages(), 60, 161, 58, 0xffb2c2cf);
+        line((page + 1) + " / " + pages(), 60, 161, 58, 0xffd0c5c0);
         if (ore) {
-            line(tr("member_preview"), 160, 27, 138, 0xffb2c2cf);
-            line(chosenName, 160, TOP + 1, 138, 0xffe2edf3);
+            line(tr("member_preview"), 160, 27, 138, 0xffd0c5c0);
+            line(chosenName, 160, TOP + 1, 138, 0xfffcf5f1);
             for (int i = 0; i < members.size(); i++) {
                 ItemStack stack = members.get(i);
                 int px = x + 161 + (i % 6) * 22, py = y + 69 + (i / 6) * 21;
-                drawRect(px - 1, py - 1, px + 17, py + 17, 0xff354757);
+                OreSkin.SLOT.blit(px - 1, py - 1, px + 17, py + 17);
                 RenderHelper.enableGUIStandardItemLighting();
                 itemRender.renderItemAndEffectIntoGUI(stack, px, py);
                 RenderHelper.disableStandardItemLighting();
                 if (mx >= px && mx < px + 16 && my >= py && my < py + 16) hover = stack.getDisplayName();
             }
-            if (members.isEmpty()) line(tr("select_tag"), 160, 72, 138, 0xffb2c2cf);
-            else line(tr("registry_variants"), 160, 117, 138, 0xffb2c2cf);
+            if (members.isEmpty()) line(tr("select_tag"), 160, 72, 138, 0xffd0c5c0);
+            else line(tr("registry_variants"), 160, 117, 138, 0xffd0c5c0);
         } else {
             for (int i = 0; i < checks.size(); i++) {
                 boolean over = hovered == i && mx >= x + 160 && mx < x + 298;
@@ -304,12 +302,12 @@ final class FilterConditions extends GuiScreen {
                 row(chosen.label(), 160, TOP + i * ROW, 138, selectedCheck == i, over);
                 if (over) hover = chosen.label() + "  " + type(chosen.expected());
             }
-            if (checks.isEmpty()) line(tr("select_leaf"), 161, TOP + 3, 135, 0xffb2c2cf);
-            if (leaf != null && !value.getVisible()) line(SelectedNbt.display(leaf.sample()), 11, 183, 139, 0xffe2edf3);
+            if (checks.isEmpty()) line(tr("select_leaf"), 161, TOP + 3, 135, 0xffd0c5c0);
+            if (leaf != null && !value.getVisible()) line(SelectedNbt.display(leaf.sample()), 11, 183, 139, 0xfffcf5f1);
         }
         String verdict = ore ? chosenName : preview();
         String detail = error.isEmpty() ? verdict : error;
-        line(detail, 160, 210, 138, error.isEmpty() ? 0xffb9e2db : 0xffffa48c);
+        line(detail, 160, 210, 138, error.isEmpty() ? 0xff86d562 : 0xffff925b);
         super.drawScreen(mx, my, partial);
         if (!hover.isEmpty()) {
             if (hover.length() > 240) hover = hover.substring(0, 239) + "…";

@@ -17,14 +17,12 @@ final class NodeSignal {
         };
     }
 
-    static int light(int flags,boolean outgoing){
+    static int light(int flags,boolean outgoing,int steel){
         if((flags&Clip.FAULT)!=0)return 0xff6056;
         if((flags&Clip.CARGO)!=0)return 0xffd461;
         if((flags&Clip.RESTRICTED)!=0)return 0xc19bed;
-        if((flags&Clip.JOINED)==0)return 0x8295a4;
-        boolean active=(flags&(outgoing?Clip.ACTIVE_OUT:Clip.ACTIVE_IN))!=0;
-        if(outgoing&&(flags&Clip.SEND)!=0)return active?0xffdb98:0xff9244;
-        if(!outgoing&&(flags&Clip.RECEIVE)!=0)return active?0xbdfff7:0x40e1cf;
-        return 0x365469;
+        if((flags&Clip.JOINED)==0)return steel;
+        if((flags&(outgoing?Clip.ACTIVE_OUT:Clip.ACTIVE_IN))==0)return steel;
+        return outgoing?0xff9244:0x40e1cf;
     }
 }

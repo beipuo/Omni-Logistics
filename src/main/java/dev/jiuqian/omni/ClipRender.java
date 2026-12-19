@@ -13,12 +13,12 @@ import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
-/** Joined steel perimeter and individual beveled socket on the physical installation face. */
+/** Joined steel perimeter and individual cube frame on the physical installation face. */
 @SideOnly(Side.CLIENT)
 final class ClipRender extends Render<Clip> {
     private static final ResourceLocation FRAME=Omni.id("textures/entity/clip_frame.png");
     private static final int TRIANGLES=4;
-    private static final double LIFT=1.0/128.0;
+    static final double LIFT=1.0/128.0;
     private static final int[] SHADES={0x233643,0x5fe4dc,0x536e81,0x293e50};
 
     ClipRender(RenderManager manager){super(manager);}
@@ -26,7 +26,7 @@ final class ClipRender extends Render<Clip> {
     @Override public boolean shouldRender(Clip clip,ICamera camera,double x,double y,double z){
         // The perimeter extends beyond the socket used by the client ray trace.
         return super.shouldRender(clip,camera,x,y,z) ||
-            clip.isInRangeToRender3d(x,y,z) && camera.isBoundingBoxInFrustum(new AxisAlignedBB(clip.host()).grow(.02));
+            clip.isInRangeToRender3d(x,y,z) && camera.isBoundingBoxInFrustum(new AxisAlignedBB(clip.host()).grow(SocketMesh.SIZE+LIFT));
     }
 
     @Override public void doRender(Clip clip,double x,double y,double z,float yaw,float partial){
@@ -55,11 +55,12 @@ final class ClipRender extends Render<Clip> {
         }
         // An interior tile has no exposed border. Its socket must still be visible and selectable.
         int signal=clip.signal();
+        int steel=focus?0xcffff5:clip.hidden()?0xa897ce:0x7398a7;
         for(var face:SocketMesh.FACES){
             int tint=switch(face.material()){
-                case SocketMesh.RIM -> focus?0xcffff5:clip.hidden()?0xa897ce:0x7398a7;
-                case SocketMesh.IN -> NodeSignal.light(signal,false);
-                case SocketMesh.OUT -> NodeSignal.light(signal,true);
+                case SocketMesh.RIM -> steel;
+                case SocketMesh.IN -> NodeSignal.light(signal,false,steel);
+                case SocketMesh.OUT -> NodeSignal.light(signal,true,steel);
                 default -> face.material();
             };
             for(var point:face.points())socket(out,point,mesh,side,front,x,y,z,plane,tint);
@@ -82,13 +83,13 @@ final class ClipRender extends Render<Clip> {
         vertex(out,u,v,side,x,y,z,plane,tint);
     }
     private static void vertex(BufferBuilder out,double u,double v,EnumFacing side,double x,double y,double z,double plane,int tint){
-        // Periodic UVs are tangent-grid aligned. A neighboring segment never restarts a partial strip.
+        // Sample one near-white texel so each rail and border has a solid tint.
         switch(side.getAxis()){
             case X -> {x+=plane;y+=v;z+=u;}
             case Y -> {x+=u;y+=plane;z+=v;}
             case Z -> {x+=u;y+=v;z+=plane;}
         }
-        out.pos(x,y,z).tex(u,v).color(tint>>16&255,tint>>8&255,tint&255,255)
+        out.pos(x,y,z).tex(16.5/64,0.5/64).color(tint>>16&255,tint>>8&255,tint&255,255)
             .normal(side.getXOffset(),side.getYOffset(),side.getZOffset()).endVertex();
     }
 

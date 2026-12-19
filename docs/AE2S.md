@@ -1,6 +1,6 @@
 # AE2 Supergiant 接入
 
-本版针对《新星工程》实装的 `AppliedEnergistics2-Supergiant-1.2.0.jar`（模组 ID 为 `ae2`）编译。文件摘要由项目根目录的 `build.ps1` 核对。Omni 不打包 AE 类，也不添加额外的 ME 节点。
+本版针对《新星工程》实装的 `AppliedEnergistics2-Supergiant-1.2.5.jar`（模组 ID 为 `ae2`）编译。文件摘要由项目根目录的 `build.ps1` 核对。Omni 不打包 AE 类，也不添加额外的 ME 节点。
 
 ## 从节点使用 ME
 

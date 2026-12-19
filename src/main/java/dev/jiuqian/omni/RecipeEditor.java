@@ -105,7 +105,7 @@ public final class RecipeEditor extends GuiScreen {
         GuiButton b=new NodeButton(id,x+cx,y+cy,w,18,tr(text));buttonList.add(b);return b;
     }
     private GuiTextField field(int id,int cx,int cy,int w,int max){
-        GuiTextField f=new GuiTextField(id,fontRenderer,x+cx,y+cy,w,16);
+        GuiTextField f=new OreSkin.Field(id,fontRenderer,x+cx,y+cy,w,16);
         f.setMaxStringLength(max);return f;
     }
 
@@ -171,26 +171,25 @@ public final class RecipeEditor extends GuiScreen {
     }
 
     @Override public void drawScreen(int mx,int my,float delta){
-        drawDefaultBackground();drawRect(x,y,x+W,y+H,0xf4111c25);
-        drawString(fontRenderer,tr("recipe"),x+12,y+9,0xff6ee8dd);
+        drawDefaultBackground();OreSkin.PANEL.blit(x,y,x+W,y+H);
+        drawString(fontRenderer,tr("recipe"),x+12,y+9,0xff86d562);
         int hover=-1;
         for(int i=0;i<SIZE;i++){
             var r=ghostArea(i);
             if(r.contains(mx,my))hover=i;
-            drawRect(r.x,r.y,r.x+r.width,r.y+r.height,i==selected?0xff6ee8dd:0xff506278);
-            drawRect(r.x+1,r.y+1,r.x+r.width-1,r.y+r.height-1,0xff1e2c35);
+            (i==selected?OreSkin.SELECTED:OreSkin.SLOT).blit(r.x,r.y,r.x+r.width,r.y+r.height);
             if(!icons[i].isEmpty()){
                 RenderHelper.enableGUIStandardItemLighting();
                 itemRender.renderItemAndEffectIntoGUI(icons[i],r.x+7,r.y+3);
                 RenderHelper.disableStandardItemLighting();
-            }else drawCenteredString(fontRenderer,needs[i].isEmpty()?Integer.toString(i+1):"F",r.x+15,r.y+9,0xffabc8d4);
+            }else drawCenteredString(fontRenderer,needs[i].isEmpty()?Integer.toString(i+1):"F",r.x+15,r.y+9,0xffd0c5c0);
         }
-        drawString(fontRenderer,tr("fluid_name"),x+12,y+66,0xffb2c5cf);
-        drawString(fontRenderer,tr("sets"),x+12,y+136,0xffb2c5cf);
-        if(count.getVisible())drawString(fontRenderer,tr("per_set",selected+1),x+108,y+136,0xffb2c5cf);
+        drawString(fontRenderer,tr("fluid_name"),x+12,y+66,0xffd0c5c0);
+        drawString(fontRenderer,tr("sets"),x+12,y+136,0xffd0c5c0);
+        if(count.getVisible())drawString(fontRenderer,tr("per_set",selected+1),x+108,y+136,0xffd0c5c0);
         for(GuiTextField f:java.util.List.of(count,setCount,fluidName))f.drawTextBox();
         drawString(fontRenderer,fontRenderer.trimStringToWidth(error.isEmpty()?tr("recipe_help"):error,276),
-                x+12,y+181,error.isEmpty()?0xffafc1cd:0xffff9a85);
+                x+12,y+181,error.isEmpty()?0xffd0c5c0:0xffff925b);
         super.drawScreen(mx,my,delta);
         if(hover>=0&&!needs[hover].isEmpty()){
             NBTTagCompound n=needs[hover];

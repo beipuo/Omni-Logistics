@@ -66,13 +66,13 @@ final class FilterScan extends GuiScreen {
     }
 
     @Override public void drawScreen(int mx,int my,float delta){
-        drawDefaultBackground();drawRect(x,y,x+268,y+205,0xf4111c25);
-        drawString(fontRenderer,tr("machine_scan"),x+10,y+8,0xff6ee8dd);
-        drawString(fontRenderer,Integer.toString(page+1),x+192,y+30,0xffd4e2ea);
+        drawDefaultBackground();OreSkin.PANEL.blit(x,y,x+268,y+205);
+        drawString(fontRenderer,tr("machine_scan"),x+10,y+8,0xff86d562);
+        drawString(fontRenderer,Integer.toString(page+1),x+192,y+30,0xffd0c5c0);
         if(data!=null)for(int i=0;i<8;i++){
             NBTTagCompound row=data.getCompoundTag("R"+i);if(row.isEmpty())continue;
             int cy=y+50+i*14;
-            drawRect(x+10,cy,x+258,cy+13,my>=cy&&my<cy+13&&mx>=x+10&&mx<x+258?0xff35645e:0xff283a46);
+            (my>=cy&&my<cy+13&&mx>=x+10&&mx<x+258?OreSkin.SELECTED:OreSkin.ROW).blit(x+10,cy,x+258,cy+13);
             String label=row.getString("Id");
             if(row.getByte("K")==RouteFilter.ITEM){
                 try{
@@ -80,13 +80,13 @@ final class FilterScan extends GuiScreen {
                     RenderHelper.enableGUIStandardItemLighting();itemRender.renderItemAndEffectIntoGUI(stack,x+12,cy-2);
                     RenderHelper.disableStandardItemLighting();
                 }catch(RuntimeException invalid){}
-            }else drawString(fontRenderer,I18n.format("omni.filters.icon"+row.getByte("K")),x+15,cy+3,0xffadcbd7);
+            }else drawString(fontRenderer,I18n.format("omni.filters.icon"+row.getByte("K")),x+15,cy+3,0xffd0c5c0);
             label="#"+data.getInteger("Index"+i)+"  "+label;
-            drawString(fontRenderer,fontRenderer.trimStringToWidth(label,218),x+31,cy+3,0xffe1eaf0);
+            drawString(fontRenderer,fontRenderer.trimStringToWidth(label,218),x+31,cy+3,0xfffcf5f1);
         }
         String status=data==null?tr(System.nanoTime()-pending>5_000_000_000L?"scan_failed":"scan_pending"):
                 tr(data.getBoolean("Trimmed")?"scan_trimmed":data.getBoolean("Empty")?"scan_empty":"scan_pick");
-        drawString(fontRenderer,fontRenderer.trimStringToWidth(status,248),x+10,y+167,0xffafc1cd);
+        drawString(fontRenderer,fontRenderer.trimStringToWidth(status,248),x+10,y+167,0xffd0c5c0);
         super.drawScreen(mx,my,delta);
     }
 

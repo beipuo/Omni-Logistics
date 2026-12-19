@@ -31,7 +31,7 @@ final class NetworkPicker extends GuiScreen {
     private String tr(String key){return I18n.format("omni.ext."+key);}
     @Override public void initGui(){
         x=(width-280)/2;y=(height-210)/2;
-        search=new GuiTextField(10,fontRenderer,x+10,y+27,260,16);
+        search=new OreSkin.Field(10,fontRenderer,x+10,y+27,260,16);
         search.setMaxStringLength(64);search.setText(query);
         previous=new NodeButton(0,x+10,y+181,40,18,"<");
         next=new NodeButton(1,x+68,y+181,40,18,">");
@@ -66,16 +66,16 @@ final class NetworkPicker extends GuiScreen {
         page+=button.id==0?-1:1;refresh();
     }
     @Override public void drawScreen(int mx,int my,float dt){
-        drawDefaultBackground();drawRect(x,y,x+280,y+210,0xf4111c25);
-        drawString(fontRenderer,tr("network_pick"),x+10,y+9,0xff6ee8dd);
-        drawString(fontRenderer,tr("network_search"),x+129,y+9,0xffafc1cd);
+        drawDefaultBackground();OreSkin.PANEL.blit(x,y,x+280,y+210);
+        drawString(fontRenderer,tr("network_pick"),x+10,y+9,0xff86d562);
+        drawString(fontRenderer,tr("network_search"),x+129,y+9,0xffd0c5c0);
         search.drawTextBox();
-        if(rows.isEmpty())drawString(fontRenderer,tr("network_empty"),x+12,y+54,0xffafc1cd);
+        if(rows.isEmpty())drawString(fontRenderer,tr("network_empty"),x+12,y+54,0xffd0c5c0);
         for(int i=0;i<8&&page*8+i<rows.size();i++){
             Row row=rows.get(page*8+i);int cy=y+49+i*16;
-            drawRect(x+10,cy,x+270,cy+15,Objects.equals(row.id,current)?0xff35645e:0xff283a46);
+            (Objects.equals(row.id,current)?OreSkin.SELECTED:OreSkin.ROW).blit(x+10,cy,x+270,cy+15);
             drawString(fontRenderer,fontRenderer.trimStringToWidth(row.label,250),x+14,cy+4,
-                    row.group==null?0xffebf2f4:0xffa1d3c8);
+                    row.group==null?0xfffcf5f1:0xff86d562);
         }
         super.drawScreen(mx,my,dt);
     }

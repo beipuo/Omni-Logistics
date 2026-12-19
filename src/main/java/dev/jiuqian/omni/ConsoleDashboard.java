@@ -66,7 +66,7 @@ public final class ConsoleDashboard extends GuiScreen {
         button.enabled=enabled;buttonList.add(button);
     }
     private GuiTextField field(int id,int u,int v,int w,int max,String text){
-        var f=new GuiTextField(id,fontRenderer,x+u,y+v,w,15);
+        var f=new OreSkin.Field(id,fontRenderer,x+u,y+v,w,15);
         f.setMaxStringLength(max);f.setText(text);
         f.setTextColor(0xdbe9eb);return f;
     }
@@ -203,7 +203,7 @@ public final class ConsoleDashboard extends GuiScreen {
     }
     @Override public void drawScreen(int mx,int my,float partial){
         drawDefaultBackground();
-        drawRect(x,y,x+W,y+H,0xf6111e29);drawRect(x,y,x+W,y+2,0xff5fe4dc);
+        OreSkin.PANEL.blit(x,y,x+W,y+H);
         label(tr("title",model.title),8,7,TEAL,296);
         if(model.tab==2)label(tr("windowHint"),9,62,MUTE,147);
         else if(model.tab==3)label(tr("hint3"),9,62,MUTE,287);
@@ -214,10 +214,10 @@ public final class ConsoleDashboard extends GuiScreen {
         for(int i=0;i<model.rows.size();i++){
             var r=model.rows.get(i);int row=78+13*i;
             boolean pick=i==focused||!r.id().equals(ConsoleControl.NONE)&&r.id().equals(selected)&&model.tab!=3;
-            drawRect(x+9,y+row,x+303,y+row+12,pick?0xff315460:0xff192b38);
+            (pick?OreSkin.SELECTED:OreSkin.ROW).blit(x+9,y+row,x+303,y+row+12);
             if(model.tab==3){
                 label(r.label(),13,row+2,pick&&selected.equals(r.id())?TEAL:TEXT,122);
-                arrow(x+146,y+row+6,0xff70cfbd);
+                arrow(x+146,y+row+6,0xff86d562);
                 label(r.dest(),161,row+2,pick&&selected.equals(r.other())?TEAL:TEXT,103);
                 label(r.detail(),270,row+2,COPPER,31);
             } else if(model.tab==2){
@@ -245,11 +245,7 @@ public final class ConsoleDashboard extends GuiScreen {
         if(hover!=null)drawHoveringText(hover,mx,my);
     }
     private void arrow(int a,int b,int color){
-        drawRect(a-6,b,a+6,b+1,color);
-        for(int i=0;i<4;i++){
-            drawRect(a+5-i,b-i,a+6-i,b-i+1,color);
-            drawRect(a+5-i,b+i,a+6-i,b+i+1,color);
-        }
+        OreSkin.icon(a-6,b-3,12,7,color,true);
     }
     @SubscribeEvent public static void render(RenderWorldLastEvent event){
         var mc=Minecraft.getMinecraft();
