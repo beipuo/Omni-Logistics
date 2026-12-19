@@ -11,7 +11,7 @@ FilterPolicy HeiGhostPlugin Matrix MatrixPanel MatrixEdit NetworkBook RouteFilte
 SelectedNbt ChannelFilters FilterConditions FilterInventory WrenchItem ConsoleControl
 ConsoleDashboard RecipeSpec RecipeTransfer FreightStats FreightScheduler NetworkBlacklist
 EnergyPort NativeFreight WrenchArray integration/ae2s/AeCatalogue integration/ae2s/AeNetwork
-integration/ae2s/AeBridge integration/ports/ResourcePort OreSkin
+integration/ae2s/AeBridge integration/ports/ResourcePort OreSkin OmniData
 '''.tokenize()
 def callbacks = [
     Clip: ['func_70071_h_', 'func_184230_a', 'func_70014_b', 'func_70037_a'],
@@ -19,11 +19,19 @@ def callbacks = [
     MatrixPanel: ['func_73863_a']
 ]
 
-def production = tasks.named('reobfJar').flatMap { it.archiveFile }
+def production = layout.buildDirectory.file("libs/${project.name}-${project.version}.jar")
+def release = project.version.toString()
+def guiSizes = [widgets:[256,256], console:[312,236], delivery:[290,212], filters:[268,210],
+                inventory:[216,150], nbt_conditions:[308,232], ore_conditions:[308,232],
+                networks:[280,210], recipe:[300,220], scan:[268,205]]
+'home upgrades limits tools paste dimension network title bridge dirty confirm'.tokenize().each {
+    guiSizes['node_' + it] = [312,232]
+}
 def resources = file('src/main/resources')
 def verifyProduction = tasks.register('verifyProduction') {
     group = 'verification'
     description = 'Check the remapped Omni jar against the source resources and production callbacks.'
+    dependsOn 'reobfJar'
     inputs.file(production)
     inputs.dir(resources)
     doLast {
@@ -63,12 +71,13 @@ def verifyProduction = tasks.register('verifyProduction') {
                 expectedFiles.add(path)
                 def entry = zip.getEntry(path)
                 if (!entry) fail("Missing resource: $path")
-                if (!Arrays.equals(source.bytes, zip.getInputStream(entry).bytes)) fail("Changed resource: $path")
+                def expected = path == 'mcmod.info' ? source.getText('UTF-8').replace('${version}', release).getBytes('UTF-8') : source.bytes
+                if (!Arrays.equals(expected, zip.getInputStream(entry).bytes)) fail("Changed resource: $path")
                 String base = source.name.take(source.name.lastIndexOf('.'))
                 if (path.endsWith('.png')) {
-                    int size = path.contains('/gui/') ? 256 : path.endsWith('/entity/clip_frame.png') ? 64 : 16
+                    def size = path.contains('/gui/') ? guiSizes[base] : path.endsWith('/entity/clip_frame.png') ? [64,64] : [16,16]
                     def png = ImageIO.read(source)
-                    if (!png || png.width != size || png.height != size) fail("Bad dimensions: $path")
+                    if (!png || [png.width, png.height] != size) fail("Bad dimensions: $path")
                     images++
                 } else if (path.endsWith('.lang')) {
                     def lang = [] as Set
@@ -95,7 +104,9 @@ def verifyProduction = tasks.register('verifyProduction') {
             }
             def actual = names - classes
             if (actual != expectedFiles) fail("Extra files: ${actual - expectedFiles}, missing: ${expectedFiles - actual}")
-            if (images != 8) fail("Expected 8 PNGs, found $images")
+            guiSizes.keySet().each { name ->
+                if (!zip.getEntry("assets/omnilogistics/textures/gui/${name}.png")) fail("Missing GUI: $name")
+            }
             if (!keys.en_us || keys.en_us != keys.zh_cn) fail('Language key mismatch')
             logger.lifecycle("Verified ${classes.size()} classes, ${expectedFiles.size()-1} resources, $images PNGs, ${keys.en_us.size()} keys per language.")
         }

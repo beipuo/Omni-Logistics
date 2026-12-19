@@ -52,6 +52,11 @@ public final class NodeClient {
         var player=Minecraft.getMinecraft().player;
         return player!=null && player.getHeldItemMainhand().getItem()==Omni.wrench;
     }
+    static boolean canSelect(Clip clip){
+        if(!holdingWrench()||ClipFrames.hitbox(clip)==null)return false;
+        int mode=WrenchItem.mode(Minecraft.getMinecraft().player.getHeldItemMainhand());
+        return mode==WrenchItem.SINGLE||mode==WrenchItem.COPY;
+    }
     static boolean visible(Clip clip){return !clip.hidden()||holdingWrench();}
     static boolean focused(Clip clip){
         var hit=Minecraft.getMinecraft().objectMouseOver;
@@ -83,16 +88,11 @@ public final class NodeClient {
     }
 
     private static Vec3d point(Clip clip){
-        var m=ClipFrames.mesh(clip);
-        if(m==null)return null;
-        var face=clip.outward();
-        double h=m.plane()+(face.getAxisDirection()==net.minecraft.util.EnumFacing.AxisDirection.POSITIVE?1:-1)*.11;
-        Vec3d local=switch(face.getAxis()){
-            case X->new Vec3d(h,m.centerV(),m.centerU());
-            case Y->new Vec3d(m.centerU(),h,m.centerV());
-            case Z->new Vec3d(m.centerU(),m.centerV(),h);
-        };
-        return new Vec3d(clip.host()).add(local);
+        var box=ClipFrames.hitbox(clip);
+        if(box==null)return null;
+        var side=clip.outward();
+        return box.getCenter().add(side.getXOffset()*(box.maxX-box.minX)*.5,
+                side.getYOffset()*(box.maxY-box.minY)*.5,side.getZOffset()*(box.maxZ-box.minZ)*.5);
     }
 
     @SubscribeEvent public static void links(RenderWorldLastEvent event){

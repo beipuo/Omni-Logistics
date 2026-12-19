@@ -66,14 +66,14 @@ final class NetworkPicker extends GuiScreen {
         page+=button.id==0?-1:1;refresh();
     }
     @Override public void drawScreen(int mx,int my,float dt){
-        drawDefaultBackground();OreSkin.PANEL.blit(x,y,x+280,y+210);
+        drawDefaultBackground();OreSkin.background("networks",x,y,280,210);
         drawString(fontRenderer,tr("network_pick"),x+10,y+9,0xff86d562);
         drawString(fontRenderer,tr("network_search"),x+129,y+9,0xffd0c5c0);
         search.drawTextBox();
         if(rows.isEmpty())drawString(fontRenderer,tr("network_empty"),x+12,y+54,0xffd0c5c0);
         for(int i=0;i<8&&page*8+i<rows.size();i++){
             Row row=rows.get(page*8+i);int cy=y+49+i*16;
-            (Objects.equals(row.id,current)?OreSkin.SELECTED:OreSkin.ROW).blit(x+10,cy,x+270,cy+15);
+            if(Objects.equals(row.id,current))OreSkin.SELECTED.blit(x+10,cy,x+270,cy+15);
             drawString(fontRenderer,fontRenderer.trimStringToWidth(row.label,250),x+14,cy+4,
                     row.group==null?0xfffcf5f1:0xff86d562);
         }

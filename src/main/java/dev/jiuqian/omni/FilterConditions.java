@@ -251,13 +251,13 @@ final class FilterConditions extends GuiScreen {
     }
 
     private void row(String label, int tx, int ty, int w, boolean selected, boolean hover) {
-        (selected||hover?OreSkin.SELECTED:OreSkin.ROW).blit(x + tx, y + ty, x + tx + w, y + ty + ROW - 1);
+        if(selected||hover)OreSkin.SELECTED.blit(x + tx, y + ty, x + tx + w, y + ty + ROW - 1);
         line(label, tx + 3, ty + 2, w - 6, 0xfffcf5f1);
     }
 
     @Override public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
-        OreSkin.PANEL.blit(x, y, x + WIDTH, y + HEIGHT);
+        OreSkin.background(ore?"ore_conditions":"nbt_conditions",x,y,WIDTH,HEIGHT);
         line(tr(ore ? "ore_title" : "nbt_title"), 10, 9, LEFT, 0xff86d562);
         line(tr("search"), 160, 9, 138, 0xffd0c5c0);
         search.drawTextBox();
@@ -287,7 +287,6 @@ final class FilterConditions extends GuiScreen {
             for (int i = 0; i < members.size(); i++) {
                 ItemStack stack = members.get(i);
                 int px = x + 161 + (i % 6) * 22, py = y + 69 + (i / 6) * 21;
-                OreSkin.SLOT.blit(px - 1, py - 1, px + 17, py + 17);
                 RenderHelper.enableGUIStandardItemLighting();
                 itemRender.renderItemAndEffectIntoGUI(stack, px, py);
                 RenderHelper.disableStandardItemLighting();

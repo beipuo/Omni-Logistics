@@ -84,7 +84,7 @@ final class RuleTargetPanel extends GuiScreen {
     }
 
     @Override public void drawScreen(int mx,int my,float delta){
-        drawDefaultBackground();OreSkin.PANEL.blit(x,y,x+290,y+212);
+        drawDefaultBackground();OreSkin.background("delivery",x,y,290,212);
         drawString(fontRenderer,tr("delivery"),x+12,y+8,0xff86d562);
         line("recv_face",30);
         if(slots.getVisible())line(kind==RouteFilter.GAS?"gas_tanks":"slot_numbers",53);

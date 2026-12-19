@@ -76,7 +76,7 @@ public final class WrenchItem extends Item {
         if (hand != EnumHand.MAIN_HAND) return EnumActionResult.PASS;
         if (mode==SINGLE || mode==COPY) {
             Clip clip=ClipItem.at(world,pos);
-            // The whole attached face is a convenient open/copy target. Dismount only at the socket.
+            // Block interaction fallback when the client has no frame hit yet.
             if(clip!=null&&clip.outward()==side){
                 if(mode!=SINGLE || !player.isSneaking())clip.processInitialInteract(player,hand);
                 else if(player instanceof EntityPlayerMP mp)message(mp,"omni.wrench.aim");

@@ -2,33 +2,60 @@ package dev.jiuqian.omni;
 
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.math.AxisAlignedBB;
 
-/** Twelve rails in the mounting face coordinate system. */
+/** Exposed strips on the six faces of the host, in block-local coordinates. */
 final class SocketMesh {
-    static final int RIM=-1,IN=-2,OUT=-3;
-    static final double SIZE=7.0/16;
-    record Vertex(double u,double v,double h){}
-    record Face(int material,List<Vertex> points){}
-    static final List<Face> FACES=build();
+    static final double EPS=.001;
+    static final double WIDTH=OmniData.FRAME_WIDTH/16.0;
+    static final EnumFacing[] LOW={EnumFacing.WEST,EnumFacing.DOWN,EnumFacing.NORTH};
+    static final EnumFacing[] HIGH={EnumFacing.EAST,EnumFacing.UP,EnumFacing.SOUTH};
+    record Vertex(double x,double y,double z){}
+    record Face(EnumFacing normal,EnumFacing edge,Vertex[] points){}
     private SocketMesh(){}
 
-    private static List<Face> build(){
-        List<Face> faces=new ArrayList<>();
-        for(int y:new int[]{0,6})for(int z:new int[]{0,6})
-            rail(faces,0,y,z,7,1,1,RIM);
-        for(int x:new int[]{0,6}){
-            for(int z:new int[]{0,6})
-                rail(faces,x,1,z,1,5,1,z==0?RIM:x==0?IN:OUT);
-            for(int y:new int[]{0,6})rail(faces,x,y,1,1,1,5,RIM);
+    static int bit(EnumFacing side){return 1<<side.ordinal();}
+    static long corner(EnumFacing a,EnumFacing b){
+        return 1L<<(6+Math.min(a.ordinal(),b.ordinal())*6+Math.max(a.ordinal(),b.ordinal()));
+    }
+    private static double[] cuts(double min,double max,int axis,long mask){
+        double width=Math.min(WIDTH,(max-min)*.5);
+        return new double[]{(mask&bit(LOW[axis]))==0?min-EPS:min,min+width,
+                max-width,(mask&bit(HIGH[axis]))==0?max+EPS:max};
+    }
+    private static EnumFacing edge(int axis,int index){
+        return index==0?LOW[axis]:index==2?HIGH[axis]:null;
+    }
+    private static Vertex point(int axis,double plane,double u,double v){
+        return switch(axis){
+            case 0 -> new Vertex(plane,u,v);
+            case 1 -> new Vertex(v,plane,u);
+            default -> new Vertex(u,v,plane);
+        };
+    }
+    static List<Face> build(AxisAlignedBB box,long mask){
+        var faces=new ArrayList<Face>(48);
+        double[][] grid={cuts(box.minX,box.maxX,0,mask),cuts(box.minY,box.maxY,1,mask),
+                cuts(box.minZ,box.maxZ,2,mask)};
+        for(int axis=0;axis<3;axis++)for(int sign:new int[]{-1,1}){
+            EnumFacing normal=sign<0?LOW[axis]:HIGH[axis];
+            if((mask&bit(normal))!=0)continue;
+            int u=(axis+1)%3,v=(axis+2)%3;
+            double plane=grid[axis][sign<0?0:3];
+            for(int i=0;i<3;i++)for(int j=0;j<3;j++){
+                double l=grid[u][i],r=grid[u][i+1],b=grid[v][j],t=grid[v][j+1];
+                if(l>=r||b>=t)continue;
+                EnumFacing a=edge(u,i),c=edge(v,j);
+                boolean drawA=a!=null&&(mask&bit(a))==0;
+                boolean drawC=c!=null&&(mask&bit(c))==0;
+                if(!drawA&&!drawC&&(a==null||c==null||(mask&corner(a,c))==0))continue;
+                Vertex p=point(axis,plane,l,b),q=point(axis,plane,r,b);
+                Vertex s=point(axis,plane,r,t),w=point(axis,plane,l,t);
+                faces.add(new Face(normal,drawA==drawC?null:drawA?a:c,
+                        sign>0?new Vertex[]{p,q,s,w}:new Vertex[]{p,w,s,q}));
+            }
         }
         return List.copyOf(faces);
-    }
-
-    private static void rail(List<Face> faces,int x,int y,int z,int w,int h,int d,int material){
-        Vertex[] p=new Vertex[8];
-        for(int i=0;i<8;i++)p[i]=new Vertex((x-3.5+(i&1)*w)/16,
-                (y-3.5+((i>>1)&1)*h)/16,(z+(i>>2)*d)/16.0);
-        for(int[] q:new int[][]{{0,2,3,1},{4,5,7,6},{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3}})
-            faces.add(new Face(material,List.of(p[q[0]],p[q[1]],p[q[2]],p[q[0]],p[q[2]],p[q[3]])));
     }
 }

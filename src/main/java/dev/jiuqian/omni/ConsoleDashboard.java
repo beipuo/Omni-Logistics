@@ -18,7 +18,7 @@ import net.minecraftforge.fml.relauncher.*;
 @Mod.EventBusSubscriber(value=Side.CLIENT,modid=Omni.ID)
 public final class ConsoleDashboard extends GuiScreen {
     private static final int GL_LINES=1, KEY_RETURN=28, KEY_NUMPAD_ENTER=156;
-    private static final int W=312,H=236,TEAL=0x8ce8df, TEXT=0xd1e1e5,MUTE=0xa6bac5, COPPER=0xf1ae78;
+    private static final int W=312,H=236,TEAL=0x86d562, TEXT=0xfcf5f1,MUTE=0xd0c5c0, COPPER=0xffd953;
     private static World marksWorld;
     private static List<ConsoleControl.Mark> marks=List.of();
     private static boolean drawFlow;
@@ -68,7 +68,7 @@ public final class ConsoleDashboard extends GuiScreen {
     private GuiTextField field(int id,int u,int v,int w,int max,String text){
         var f=new OreSkin.Field(id,fontRenderer,x+u,y+v,w,15);
         f.setMaxStringLength(max);f.setText(text);
-        f.setTextColor(0xdbe9eb);return f;
+        f.setTextColor(0xfcf5f1);return f;
     }
     private boolean chosen(){return !ConsoleControl.NONE.equals(selected);}
     private boolean edge(){return !ConsoleControl.NONE.equals(from)&&!ConsoleControl.NONE.equals(to);}
@@ -203,7 +203,7 @@ public final class ConsoleDashboard extends GuiScreen {
     }
     @Override public void drawScreen(int mx,int my,float partial){
         drawDefaultBackground();
-        OreSkin.PANEL.blit(x,y,x+W,y+H);
+        OreSkin.background("console",x,y,W,H);
         label(tr("title",model.title),8,7,TEAL,296);
         if(model.tab==2)label(tr("windowHint"),9,62,MUTE,147);
         else if(model.tab==3)label(tr("hint3"),9,62,MUTE,287);
@@ -214,7 +214,7 @@ public final class ConsoleDashboard extends GuiScreen {
         for(int i=0;i<model.rows.size();i++){
             var r=model.rows.get(i);int row=78+13*i;
             boolean pick=i==focused||!r.id().equals(ConsoleControl.NONE)&&r.id().equals(selected)&&model.tab!=3;
-            (pick?OreSkin.SELECTED:OreSkin.ROW).blit(x+9,y+row,x+303,y+row+12);
+            if(pick)OreSkin.SELECTED.blit(x+9,y+row,x+303,y+row+12);
             if(model.tab==3){
                 label(r.label(),13,row+2,pick&&selected.equals(r.id())?TEAL:TEXT,122);
                 arrow(x+146,y+row+6,0xff86d562);
@@ -276,7 +276,7 @@ public final class ConsoleDashboard extends GuiScreen {
                     m.style()==1?1f:.36f,m.style()==1?.62f:1f,.84f,1f);
             }
             if(drawFlow&&rendered.size()==2&&!rendered.get(0).equals(rendered.get(1)))
-                flow(rendered.get(0),rendered.get(1),0x78f4d3);
+                flow(rendered.get(0),rendered.get(1),0x86d562);
         } finally {GlStateManager.enableDepth();GlStateManager.enableTexture2D();GlStateManager.popMatrix();}
     }
     static void flow(Vec3d from,Vec3d to,int color){

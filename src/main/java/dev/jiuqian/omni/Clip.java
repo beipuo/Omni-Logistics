@@ -175,7 +175,7 @@ public final class Clip extends Entity {
         return super.getEntityBoundingBox();
     }
 
-    @Override public boolean canBeCollidedWith() { return !isDead && (!world.isRemote || NodeClient.holdingWrench()); }
+    @Override public boolean canBeCollidedWith() { return !isDead && (!world.isRemote || NodeClient.canSelect(this)); }
     @Override public float getCollisionBorderSize(){return 0;}
     @Override public boolean canBePushed() { return false; }
     @Override public boolean isImmuneToExplosions() { return true; }

@@ -171,13 +171,13 @@ public final class RecipeEditor extends GuiScreen {
     }
 
     @Override public void drawScreen(int mx,int my,float delta){
-        drawDefaultBackground();OreSkin.PANEL.blit(x,y,x+W,y+H);
+        drawDefaultBackground();OreSkin.background("recipe",x,y,W,H);
         drawString(fontRenderer,tr("recipe"),x+12,y+9,0xff86d562);
         int hover=-1;
         for(int i=0;i<SIZE;i++){
             var r=ghostArea(i);
             if(r.contains(mx,my))hover=i;
-            (i==selected?OreSkin.SELECTED:OreSkin.SLOT).blit(r.x,r.y,r.x+r.width,r.y+r.height);
+            if(i==selected)OreSkin.SELECTED.blit(r.x,r.y,r.x+r.width,r.y+r.height);
             if(!icons[i].isEmpty()){
                 RenderHelper.enableGUIStandardItemLighting();
                 itemRender.renderItemAndEffectIntoGUI(icons[i],r.x+7,r.y+3);

@@ -1,11 +1,18 @@
 pluginManagement {
     repositories {
-        maven {
-            url = 'https://nexus.gtnewhorizons.com/repository/public/'
-            content { includeGroupByRegex 'com[.]gtnewhorizons.*' }
-        }
-        gradlePluginPortal()
+        maven { url = 'https://maven.outlands.top/releases' }
         mavenCentral()
+        gradlePluginPortal()
+        maven { url = 'https://maven.minecraftforge.net' }
+        maven { url = 'https://maven.fabricmc.net' }
+    }
+    resolutionStrategy {
+        eachPlugin {
+            if (requested.id.id == 'net.neoforged.moddev.mcpforge') {
+                useModule("io.github.ruixuqi:moddev-gradle:${requested.version}")
+            }
+        }
     }
 }
+
 rootProject.name = 'omnilogistics'

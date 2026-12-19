@@ -13,7 +13,16 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 enum OreSkin {
     PANEL, BUTTON, HOVER, DISABLED, ACTIVE, WARNING, DANGER, SLOT, SELECTED, ROW, FOCUS;
 
-    private static final ResourceLocation ATLAS=Omni.id("textures/gui/ore.png");
+    private static final ResourceLocation ATLAS=Omni.id("textures/gui/widgets.png");
+
+    private static final java.util.Map<String,ResourceLocation> SCREENS=new java.util.HashMap<>();
+
+    static void background(String name,int x,int y,int width,int height){
+        var texture=SCREENS.computeIfAbsent(name,key->Omni.id("textures/gui/"+key+".png"));
+        Minecraft.getMinecraft().getTextureManager().bindTexture(texture);
+        GlStateManager.color(1,1,1,1);
+        Gui.drawModalRectWithCustomSizedTexture(x,y,0,0,width,height,width,height);
+    }
 
     // Each 8px sprite has a fixed three-pixel border and a stretchable center.
     void blit(int x,int y,int right,int bottom){
@@ -34,7 +43,7 @@ enum OreSkin {
         Minecraft.getMinecraft().getTextureManager().bindTexture(ATLAS);
         GlStateManager.enableAlpha();
         GlStateManager.color((color>>16&255)/255f,(color>>8&255)/255f,(color&255)/255f,1);
-        Gui.drawScaledCustomSizeModalRect(x,y,arrow?0:12,8,arrow?12:1,arrow?7:1,w,h,256,256);
+        Gui.drawScaledCustomSizeModalRect(x,y,arrow?0:w==3?13:16,8,arrow?12:w,arrow?7:w==3?3:16,w,h,256,256);
         GlStateManager.color(1,1,1,1);
     }
 

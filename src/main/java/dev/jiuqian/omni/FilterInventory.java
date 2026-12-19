@@ -48,12 +48,12 @@ final class FilterInventory extends GuiScreen {
 
     @Override public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
-        OreSkin.PANEL.blit(x, y, x + 216, y + 150);
+        OreSkin.background("inventory",x,y,216,150);
         drawString(fontRenderer, FilterConditions.tr("inventory_title"), x + 15, y + 9, 0xff86d562);
         int hover = hit(mx, my);
         for (int i = 0; i <= 36; i++) {
             int sx = left(i), sy = top(i);
-            (i == hover?OreSkin.SELECTED:OreSkin.SLOT).blit(sx, sy, sx + 18, sy + 18);
+            if(i == hover)OreSkin.SELECTED.blit(sx, sy, sx + 18, sy + 18);
             ItemStack stack = stack(i);
             if (!stack.isEmpty()) {
                 RenderHelper.enableGUIStandardItemLighting();

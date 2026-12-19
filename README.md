@@ -1,4 +1,4 @@
-# Omni Logistics 1.0.1
+# Omni Logistics
 
 面向《新星工程》Minecraft 1.12.2 的附着式物流。
 
@@ -18,6 +18,8 @@
 
 主手持网络扳手，**Shift + 滚轮**切换节点、阵列、ME 取料、复制粘贴四种模式。节点模式对空右击管理网络。复制模式右击来源保存模板，潜行右击目标选择粘贴范围。安装、阵列和模板供货详见[扳手操作](docs/WRENCH.md)。
 
+节点沿设备六面包覆，边宽为 2/16 格，相邻且截面匹配的可见节点自动合并边框。空闲时十二条棱统一为钢蓝色，接收和发送时前方两条竖棱分别亮青色和橙色。节点和复制模式可瞄准整个方块操作，阵列和 ME 取料模式仍直接指向设备。
+
 ## 传输与恢复
 
 - 按 Logistics Networks 的同步调度思路，服务器用时间轮调度到期的发送端。接收端按网络、频道和资源索引，路线无接收者时休眠，连接变化时唤醒。失败逐步退避，成功后恢复。设备能力只在服务端主线程访问，不强加载区块。
@@ -27,17 +29,18 @@
 
 ## 生产构建
 
-使用 JDK 25 运行 Gradle，在项目根目录执行以下命令。
+使用 JDK 25 和 Gradle Wrapper，Omni 编译目标为 Java 21。MCPForge ModDev 2.0.185-legacy 负责准备 Cleanroom 0.6.13-alpha、Minecraft 1.12.2 的 MCP stable 39 映射以及生产重映射。版本号统一在 `gradle.properties` 的 `mod_version` 中设置。
+
+将下列正式版 JAR 放入项目根目录的 `libs/`，或通过 `-PmodsDir=D:/path/to/mods` 指定目录。
+
+- `AppliedEnergistics2-Supergiant-1.2.5.jar`
+- `HadEnoughItems_1.12.2-4.38.1.jar`
+- `Mekanism-CE-Unofficial-All-10.0.5.222.jar`
+
+AE2 使用 `modImplementation`，HEI 和 Mekanism 使用 `modCompileOnly`。三者都不会被打进成品。使用已反混淆的开发包时，分别传入 `-Pae2sDev`、`-PheiDev` 或 `-PmekDev`，并提供相应的 `-Pae2sDevSha256`、`-PheiDevSha256` 或 `-PmekDevSha256`。
 
 ```powershell
-.\gradlew.bat clean build
+.\gradlew.bat clean assemble verifyProduction
 ```
 
-Gradle Wrapper 9.7.1 加载 RetroFuturaGradle 2.0.3，按 Java 21 目标编译。Minecraft 1.12.2 使用 MCP stable 39。RFG 的 `reobfJar` 复用已编译的 Cleanroom 0.6.13-alpha 开发包和映射。校验任务使用 JDK 的 Class-File API 直接检查字节码。
-
-- 生产包为 `build/libs/omnilogistics-1.0.1.jar`。带 `-dev` 的 JAR 仅供开发使用。
-- 默认从本机《新星工程》mods 读取 AE2 Supergiant 1.2.5、HEI 4.38.1 和 Mekanism CE 10.0.5.222。可用 `-PmodsDir=D:/path/to/mods` 或分别用 `-PAeJar`、`-PHeiJar`、`-PMekJar` 指定位置。
-- 仍需本地 Gradle 缓存中的 Cleanroom 开发包、MCP 映射、authlib 1.5.25 和旧工具 AutoRenamingTool 2.0.18。具体默认路径见 [build.gradle](build.gradle)。可通过 `-PCleanroomDev`、`-PMappings`、`-PartJar` 覆盖相应文件。映射目录应包含 fields.csv、methods.csv，以及 rfg_srgs 下的 mcp-srg.srg 和 mcp.exc。
-- `verifyBuildInputs` 按 [输入摘要](gradle/inputs.properties) 核对九个文件，保留了旧工具的哈希检查。实际重映射由 RFG 执行。`check` 和 `build` 均执行 `verifyProduction`，通过 [Gradle 校验脚本](gradle/verification.gradle) 检查生产回调、类和资源清单、资源内容、贴图尺寸、模型引用、配方和语言键，并输出成品 SHA-256。
-
-依赖缓存完整后可执行 `.\gradlew.bat --offline clean build`。构建不会启动客户端或服务器。
+`verifyBuildInputs` 依据 [输入摘要](gradle/inputs.properties) 核对本地正式版依赖。`verifyProduction` 检查回调、归档清单、版本替换、贴图尺寸、模型引用、配方和语言键。生产包位于 `build/libs/omnilogistics-<版本>.jar`。带 `-dev` 的文件仅用于开发。

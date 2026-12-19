@@ -295,7 +295,7 @@ public final class ChannelFilters extends GuiScreen {
 
     @Override public void drawScreen(int mx, int my, float partial) {
         drawDefaultBackground();
-        OreSkin.PANEL.blit(x, y, x + WIDTH, y + HEIGHT);
+        OreSkin.background("filters",x,y,WIDTH,HEIGHT);
         drawString(fontRenderer, tr("title"), x + 12, y + 9, 0xff86d562);
         String label = labels[selected].isEmpty() ? tr("empty") : labels[selected];
         drawString(fontRenderer, fontRenderer.trimStringToWidth(tr("slot", selected + 1, label), 242), x + 12, y + 55, 0xffd0c5c0);
@@ -303,7 +303,7 @@ public final class ChannelFilters extends GuiScreen {
         for (int i = 0; i < RouteFilter.SIZE; i++) {
             var r = ghostArea(i);
             if (r.contains(mx, my)) hovered = i;
-            (selected == i?OreSkin.SELECTED:OreSkin.SLOT).blit(r.x, r.y, r.x + r.width, r.y + r.height);
+            if(selected == i)OreSkin.SELECTED.blit(r.x, r.y, r.x + r.width, r.y + r.height);
             NBTTagCompound chosen = entry(i);
             if (chosen.isEmpty()) {
                 drawCenteredString(fontRenderer, Integer.toString(i + 1), r.x + 18, r.y + 9, 0xffaba09c);

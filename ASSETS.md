@@ -1,15 +1,13 @@
-# Omni Logistics | Signal steel
+# Omni Logistics 美术资源
 
-The item and world models share a steel housing, teal signal lights and copper accents. The project includes eight PNGs. No external fonts, models or mod textures are bundled.
+## 节点
 
-| Resource | Use |
-| --- | --- |
-| `textures/items/wrench.png` | Network wrench sprite with steel jaws, a teal collar and a copper grip. |
-| `textures/items/upgrade.png` | Pixel artwork for the card badge and contacts. The six item models inherit `models/item/upgrade_card.json`. Each tier has a colored frame and one to six lit marks. |
-| `textures/blocks/relay_side.png`, `relay_top.png`, `relay_bottom.png`, `relay_out.png` | Only relay_side is used for all twelve rails in `models/item/clip.json`. |
-| `textures/entity/clip_frame.png` | 64 × 64 card material. The mounted frame and joined outlines sample one fixed texel for flat colors. |
-| `textures/gui/ore.png` | 256 × 256 GUI atlas. The first row contains 8 × 8 nine-slice sprites in OreSkin enum order. The second contains a direction arrow and a status pixel. |
+物品模型的十二条棱覆盖 16×16×16，Gradle 从 `models/item/clip.json` 读取统一棱宽。世界模型沿设备六面绘制 2/16 格宽的色带，向外偏移 0.001 格。相接且截面匹配的可见节点省略接缝，凹角保留。框架默认钢蓝色，选取范围包含中心。物品使用 `textures/blocks/relay_side.png`，挂载框架从升级卡材质 `textures/entity/clip_frame.png` 取固定亮色纹素并按状态着色。
 
-Both node models have twelve rails. The mounted frame spans 7/16 of a block before scaling to fit its host. All rails share one idle color. Front uprights show active transfers or warnings. The selection box includes the hollow center. The joined perimeter remains separate.
+## 界面
 
-The GUI uses the [Minecraft component palette](https://www.minecraft.net/webui/mc-components.min.css) with core greens and greys, plus Dungeons warning and error colors. The layout and texture artwork are specific to Omni. Minecraft handles text, items and text editing.
+`textures/gui/` 中的 20 张完整 PNG 以原始尺寸显示。固定背景、分区、背包和过滤槽随页面一起加载。11 张 `node_*.png` 对应节点主界面和子页面。其余页面分别用于控制台、过滤器、矿词典与 NBT 条件、背包、扫描、网络选择、配送和配方。
+
+`widgets.png` 提供可变尺寸控件、焦点与选择状态、方向箭头和状态标记。文字、物品与动态状态由客户端叠加。更改布局请同步调整命中区域和 `gradle/verification.gradle` 内对应的尺寸。
+
+配色参考 [Minecraft 官网组件色板](https://www.minecraft.net/webui/mc-components.min.css)。界面采用自制的 Ore UI 风格资源，未引入官方 Web 运行库。
