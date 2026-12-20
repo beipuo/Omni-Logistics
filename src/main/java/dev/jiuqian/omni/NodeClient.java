@@ -36,18 +36,6 @@ public final class NodeClient {
         ModelLoader.setCustomModelResourceLocation(item,0,new ModelResourceLocation(item.getRegistryName(),"inventory"));
     }
 
-    @SubscribeEvent public static void colors(net.minecraftforge.client.event.ColorHandlerEvent.Item event){
-        int[] colors={0xffffff,0xf29863,0xdbe5ea,0xffdf52,0x4bf2e8,0xab89bc,0xff69bf};
-        for(Upgrade tier:Upgrade.TIERS)if(tier!=Upgrade.BASE){
-            int color=colors[tier.ordinal()];
-            event.getItemColors().registerItemColorHandler((stack,index)->switch(index){
-                case 0 -> color;
-                case 1 -> 0x263746;
-                default -> index-1<=tier.ordinal()?0xf5fff5:0x405567;
-            },tier.item());
-        }
-    }
-
     static boolean holdingWrench(){
         var player=Minecraft.getMinecraft().player;
         return player!=null && player.getHeldItemMainhand().getItem()==Omni.wrench;

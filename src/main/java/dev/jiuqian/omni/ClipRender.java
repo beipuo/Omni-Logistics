@@ -16,7 +16,7 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 /** Surface strips surrounding the host block. */
 @SideOnly(Side.CLIENT)
 final class ClipRender extends Render<Clip> {
-    private static final ResourceLocation FRAME=Omni.id("textures/entity/clip_frame.png");
+    private static final ResourceLocation FRAME=Omni.id("textures/entity/graphite_frame.png");
     ClipRender(RenderManager manager){super(manager);}
 
     @Override public boolean shouldRender(Clip clip,ICamera camera,double x,double y,double z){
@@ -46,17 +46,18 @@ final class ClipRender extends Render<Clip> {
         BufferBuilder out=tess.getBuffer();
         out.begin(7,DefaultVertexFormats.POSITION_TEX_COLOR_NORMAL);
         int signal=clip.signal();
-        int steel=focus?0xcffff5:clip.hidden()?0xa897ce:0x7398a7;
+        int base=focus?6:clip.hidden()?7:0;
         for(var face:mesh){
             var n=face.normal();
             var edge=face.edge();
-            int tint=steel;
+            int tile=base;
             if(n==side && (edge==right||edge==right.getOpposite())){
-                tint=NodeSignal.light(signal,edge==right,steel);
+                tile=NodeSignal.frameTile(signal,edge==right,base);
             }
+            int u=(tile%2)*32,v=(tile/2)*32;
             for(var p:face.points()){
-                out.pos(x+p.x(),y+p.y(),z+p.z()).tex(16.5/64,0.5/64)
-                        .color(tint>>16&255,tint>>8&255,tint&255,255)
+                out.pos(x+p.x(),y+p.y(),z+p.z()).tex((u+p.u())/64.0,(v+p.v())/128.0)
+                        .color(255,255,255,255)
                         .normal(n.getXOffset(),n.getYOffset(),n.getZOffset()).endVertex();
             }
         }

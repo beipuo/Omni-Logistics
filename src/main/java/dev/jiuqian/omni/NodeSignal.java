@@ -17,12 +17,12 @@ final class NodeSignal {
         };
     }
 
-    static int light(int flags,boolean outgoing,int steel){
-        if((flags&Clip.FAULT)!=0)return 0xff6056;
-        if((flags&Clip.CARGO)!=0)return 0xffd461;
-        if((flags&Clip.RESTRICTED)!=0)return 0xc19bed;
-        if((flags&Clip.JOINED)==0)return steel;
-        if((flags&(outgoing?Clip.ACTIVE_OUT:Clip.ACTIVE_IN))==0)return steel;
-        return outgoing?0xff9244:0x40e1cf;
+    // Tile indices in graphite_frame.png, two columns of 32px frames.
+    static int frameTile(int flags,boolean outgoing,int base){
+        if((flags&Clip.FAULT)!=0)return 3;
+        if((flags&Clip.CARGO)!=0)return 4;
+        if((flags&Clip.RESTRICTED)!=0)return 5;
+        if((flags&Clip.JOINED)==0 || (flags&(outgoing?Clip.ACTIVE_OUT:Clip.ACTIVE_IN))==0)return base;
+        return outgoing?2:1;
     }
 }

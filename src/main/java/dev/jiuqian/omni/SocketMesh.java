@@ -11,7 +11,7 @@ final class SocketMesh {
     static final double WIDTH=OmniData.FRAME_WIDTH/16.0;
     static final EnumFacing[] LOW={EnumFacing.WEST,EnumFacing.DOWN,EnumFacing.NORTH};
     static final EnumFacing[] HIGH={EnumFacing.EAST,EnumFacing.UP,EnumFacing.SOUTH};
-    record Vertex(double x,double y,double z){}
+    record Vertex(double x,double y,double z,int u,int v){}
     record Face(EnumFacing normal,EnumFacing edge,Vertex[] points){}
     private SocketMesh(){}
 
@@ -27,11 +27,14 @@ final class SocketMesh {
     private static EnumFacing edge(int axis,int index){
         return index==0?LOW[axis]:index==2?HIGH[axis]:null;
     }
-    private static Vertex point(int axis,double plane,double u,double v){
+    // Keep the four-pixel rail and the bolt corners intact even on smaller hosts.
+    private static final int[] UV={0,4,28,32};
+    private static Vertex point(int axis,double plane,double[][] grid,int i,int k){
+        double u=grid[(axis+1)%3][i],v=grid[(axis+2)%3][k];
         return switch(axis){
-            case 0 -> new Vertex(plane,u,v);
-            case 1 -> new Vertex(v,plane,u);
-            default -> new Vertex(u,v,plane);
+            case 0 -> new Vertex(plane,u,v,UV[k],32-UV[i]);
+            case 1 -> new Vertex(v,plane,u,UV[k],UV[i]);
+            default -> new Vertex(u,v,plane,UV[i],32-UV[k]);
         };
     }
     static List<Face> build(AxisAlignedBB box,long mask){
@@ -50,8 +53,8 @@ final class SocketMesh {
                 boolean drawA=a!=null&&(mask&bit(a))==0;
                 boolean drawC=c!=null&&(mask&bit(c))==0;
                 if(!drawA&&!drawC&&(a==null||c==null||(mask&corner(a,c))==0))continue;
-                Vertex p=point(axis,plane,l,b),q=point(axis,plane,r,b);
-                Vertex s=point(axis,plane,r,t),w=point(axis,plane,l,t);
+                Vertex p=point(axis,plane,grid,i,j),q=point(axis,plane,grid,i+1,j);
+                Vertex s=point(axis,plane,grid,i+1,j+1),w=point(axis,plane,grid,i,j+1);
                 faces.add(new Face(normal,drawA==drawC?null:drawA?a:c,
                         sign>0?new Vertex[]{p,q,s,w}:new Vertex[]{p,w,s,q}));
             }

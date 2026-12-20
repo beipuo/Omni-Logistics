@@ -20,9 +20,13 @@ import static dev.jiuqian.omni.NodeButton.*;
 /** One acknowledged server snapshot and one local channel draft, including all child editors. */
 @SideOnly(Side.CLIENT)
 public final class MatrixPanel extends GuiScreen {
-    static final int W=312,H=232;
+    private static final int W=312,H=232,HOME_WIDTH=304,HOME_HEIGHT=268;
+    private int panelHeight,inventoryY,rowStep;
+    private int row(int index){return 66+index*rowStep;}
+    private boolean shortScreen(){return panelHeight<HOME_HEIGHT;}
+    private int panelWidth(){return page==Page.HOME?HOME_WIDTH:W;}
     private static final int TEXT=0xfffcf5f1,MUTED=0xffd0c5c0;
-    private enum Page { HOME, TITLE, UPGRADES, TOOLS, PASTE, DIMENSION, NETWORK, BRIDGE, LIMITS, DIRTY, CONFIRM }
+    private enum Page { HOME, TITLE, TOOLS, PASTE, DIMENSION, NETWORK, BRIDGE, LIMITS, DIRTY, CONFIRM }
     private Page page=Page.HOME,previous=Page.HOME;
     private MatrixEdit.View model;
     private NBTTagCompound initial,data;
@@ -96,7 +100,7 @@ public final class MatrixPanel extends GuiScreen {
     private static String networkName(MatrixEdit.View v,UUID id){
         return MatrixEdit.NONE.equals(id)?I18n.format("omni.ext.network_none"):MatrixEdit.name(v,id);
     }
-    Rectangle panelArea(){return new Rectangle(x,y,W,H);}
+    Rectangle panelArea(){return new Rectangle(x,y,panelWidth(),panelHeight);}
     Rectangle ghostArea(int i){return targets[i];}
     boolean acceptsGhosts(){return page==Page.HOME&&!model.lock&&!waiting;}
 
@@ -120,10 +124,12 @@ public final class MatrixPanel extends GuiScreen {
 
     private NodeButton add(int id,int u,int v,int w,int h,String title,boolean enabled){
         var b=new NodeButton(id,x+u,y+v,w,h,title);
-        b.enabled=enabled&&!waiting;buttonList.add(b);return b;
+        b.graphite=page==Page.HOME;b.enabled=enabled&&!waiting;buttonList.add(b);return b;
     }
     private void input(int id,int u,int v,int w,int max,String text,boolean enabled){
-        var f=new OreSkin.Field(id,fontRenderer,x+u,y+v,w,14);
+        int height=page==Page.HOME&&id!=0?rowStep:14;
+        var f=new OreSkin.Field(id,fontRenderer,x+u,y+v,w,height);
+        f.graphite=page==Page.HOME;
         f.setMaxStringLength(max);f.setText(text);
         f.setEnabled(enabled&&!waiting);f.setTextColor(TEXT);fields.add(f);
     }
@@ -140,54 +146,63 @@ public final class MatrixPanel extends GuiScreen {
         }
     }
     @Override public void initGui(){
-        remember();x=(width-W)/2;y=(height-H)/2;
-        socket=new Rectangle(x+22,y+46,36,36);
-        for(int i=0;i<targets.length;i++)targets[i]=new Rectangle(x+199+(i%3)*34,y+138+(i/3)*23,31,21);
-        for(int i=0;i<slots.length;i++){
-            int row=i<9?3:i/9-1;
-            slots[i]=new Rectangle(x+10+20*(i%9),y+130+row*18+(row==3?3:0),19,17);
-        }
-        redraw();
+        remember();redraw();
     }
     private void redraw(){
         buttonList.clear();fields.clear();
+        boolean home=page==Page.HOME;
+        panelHeight=home?Math.min(HOME_HEIGHT,Math.max(240,height)):H;
+        x=(width-panelWidth())/2;y=(height-panelHeight)/2;
+        rowStep=shortScreen()?10:13;
+        inventoryY=home?panelHeight-(shortScreen()?92:96):130;
+        socket=new Rectangle(x+272,y+inventoryY-27,18,18);
+        for(int i=0;i<targets.length;i++)targets[i]=new Rectangle(x+176+i*20,y+(shortScreen()?77:86),18,18);
+        for(int i=0;i<slots.length;i++){
+            int row=i<9?3:i/9-1;
+            slots[i]=new Rectangle(x+(home?63:10)+20*(i%9),y+inventoryY+row*18+(row==3?3:0),19,17);
+        }
         boolean edit=!model.lock;
         if(page==Page.HOME){
-            add(0,79,6,136,18,networkName(model,network),!model.allLock);
-            add(53,218,6,36,18,tr("new"),!model.allLock);
-            add(5,257,6,47,18,tr(hidden?"hidden":"visible"),edit).hint(tr("visibility_help"));
+            add(5,9,5,60,15,tr(hidden?"hidden":"visible"),edit).mark(hidden?0:MINT).hint(tr("visibility_help"));
+            add(0,72,5,160,15,networkName(model,network)+" ▾",!model.allLock);
+            add(53,247,5,48,15,tr("new"),!model.allLock);
             for(int i=0;i<9;i++){
                 boolean selected=i==model.lane;
                 int bits=model.summary[i];
                 boolean on=selected?data.getBoolean("On"):(bits&16)!=0;
                 boolean send=selected?sending():(bits&32)!=0;
-                var tab=add(100+i,8+33*i,29,32,20,""+(i+1),!selected||edit)
-                        .mark(selected?MINT:0).hint(tr("header",i+1,channelName(i))+" / "+tr(on?(send?"send":"receive"):"off")+(selected?"\n"+tr("rename_hint"):""));
-                tab.dot=(bits&64)!=0?RED:on?(send?AMBER:MINT):0xffaba09c;
+                var tab=add(100+i,9+32*i,23,30,15,"0"+(i+1),!selected||edit)
+                        .mark(selected?AMBER:0).hint(tr("header",i+1,channelName(i))+" / "+tr(on?(send?"send":"receive"):"off")+(selected?"\n"+tr("rename_hint"):""));
+                tab.dot=(bits&64)!=0?RED:on?(send?AMBER:MINT):0;
             }
-            add(1,8,53,47,18,tr(data.getBoolean("On")?"on":"off"),edit).mark(data.getBoolean("On")?MINT:0);
-            add(2,58,53,48,18,tr(sending()?"send":"receive"),edit).mark(sending()?AMBER:MINT).hint(tr("direction_help"));
-            add(4,109,53,33,18,side(data.getInteger("Face")),edit).hint(tr("face_help",side(model.outward)));
-            add(6,145,53,81,18,tr("dimension"),edit).hint(tr(data.getBoolean("Across")?"dim_any":"dim_local"))
-                    .mark(data.getBoolean("Across")?MINT:0);
-            add(7,229,53,75,18,tr("r"+data.getInteger("Signal")),edit);
-            for(int i=0;i<4;i++)add(10+i,8+39*i,75,36,18,tr("m"+i),edit&&(i!=3||Loader.isModLoaded("mekanism")||medium(3)))
-                    .mark(medium(i)?MINT:0).hint(tr("limit_hint",tr("m"+i),model.tier.capacity(i)));
-            if(sending()){
-                add(30,166,75,77,18,tr("d"+data.getInteger("Mode")),edit);
-                input(1,247,77,39,3,delay,edit);
-            }else input(2,247,77,56,3,priority,edit);
-            input(0,43,99,88,32,label,edit);
-            add(21,136,97,53,18,tr("limits"),edit);
-            add(22,192,97,59,18,tr("upgrades"),true).hint(tierName(model.tier));
-            add(23,254,97,50,18,tr("tools"),true);
-            add(20,196,119,46,16,tr("filters"),edit);
+            String title=channelName(model.lane);
+            add(9,9,41,142,14,title.isEmpty()?tr("header",model.lane+1,""):title,edit).hint(tr("rename_hint"));
+            input(0,176,41,118,32,label,edit);
+            int h=rowStep;
+            add(1,111,row(0)-h/2,46,h,tr(data.getBoolean("On")?"on":"off"),edit).mark(data.getBoolean("On")?MINT:0);
+            add(2,111,row(1)-h/2,46,h,tr(sending()?"send":"receive"),edit).mark(sending()?AMBER:MINT).hint(tr("direction_help"));
+            add(4,107,row(2)-h/2,50,h,side(data.getInteger("Face"))+" ▾",edit).hint(tr("face_help",side(model.outward)));
+            mediumButton(0,42,28,"Item",edit);
+            mediumButton(1,72,34,"Fluid",edit);
+            mediumButton(3,108,26,"Gas",edit&&(Loader.isModLoaded("mekanism")||medium(3)));
+            mediumButton(2,136,22,"RF",edit);
+            if(sending())add(30,74,row(4)-h/2,83,h,tr("d"+data.getInteger("Mode"))+" ▾",edit);
+            input(sending()?1:2,108,row(5)-h/2,38,3,sending()?delay:priority,edit);
+            add(7,74,row(6)-h/2,83,h,tr("r"+data.getInteger("Signal"))+" ▾",edit);
+            add(6,74,row(7)-h/2,83,h,tr(data.getBoolean("Across")?"dim_any":"dim_local")+" ▾",edit).hint(tr("dim_help"));
             boolean blacklist=data.getCompoundTag("Filter").getBoolean("Blacklist");
-            add(24,244,119,60,16,tr(blacklist?"blacklist":"whitelist"),edit)
+            add(24,222,59,72,14,tr(blacklist?"blacklist":"whitelist")+" ▾",edit)
                     .mark(blacklist?RED:MINT).hint(tr("blacklist_help"));
-            add(35,196,185,108,16,tr("recipe")+(data.getCompoundTag("Recipe").isEmpty()?"":" *"),edit&&sending());
-            add(51,8,206,55,18,I18n.format("omni.cancel"),true);
-            add(52,242,206,62,18,tr("save"),edit).mark(edit?MINT:0);
+            add(20,248,shortScreen()?98:114,46,14,tr("ui.edit"),edit);
+            add(21,9,inventoryY+1,47,20,tr("limits"),edit);
+            add(35,9,inventoryY+26,47,20,tr("ui.recipe")+(data.getCompoundTag("Recipe").isEmpty()?"":" *"),edit&&sending());
+            add(23,9,inventoryY+51,47,20,tr("tools"),true);
+            boolean wrench=model.local&&mc.player.getHeldItemMainhand().getItem()==Omni.wrench;
+            add(86,248,inventoryY+1,47,20,tr("ui.copy"),wrench).hint(tr("ui.wrench"));
+            add(87,248,inventoryY+26,47,20,tr("ui.paste"),wrench&&model.hasTemplate&&!model.allLock).hint(tr("ui.wrench"));
+            add(79,248,inventoryY+51,47,20,tr("ui.bridge"),edit&&sending());
+            add(51,9,panelHeight-16,45,13,I18n.format("omni.cancel"),true);
+            add(52,250,panelHeight-16,45,13,tr("save"),edit);
             return;
         }
 
@@ -201,7 +216,6 @@ public final class MatrixPanel extends GuiScreen {
         }
         add(51,10,205,70,18,tr("back"),true);
         switch(page){
-            case UPGRADES -> {}
             case TOOLS -> {
                 add(79,14,45,283,19,tr("bridge"),!model.lock&&sending());
                 add(84,14,70,283,19,tr("return_escrow"),model.recoverable);
@@ -244,6 +258,10 @@ public final class MatrixPanel extends GuiScreen {
         }
     }
 
+    private void mediumButton(int kind,int left,int width,String name,boolean edit){
+        add(10+kind,left,row(3)-rowStep/2,width,rowStep,name,edit)
+                .mark(medium(kind)?AMBER:0).hint(tr("limit_hint",tr("m"+kind),model.tier.capacity(kind)));
+    }
     private static int number(String raw,int min,int max){
         int n=Integer.parseInt(raw);
         if(n<min||n>max)throw new NumberFormatException();
@@ -316,14 +334,14 @@ public final class MatrixPanel extends GuiScreen {
         }else perform(action);
     }
     private void perform(Action action){
-        if(action.op==5||action.op==6||action.op==13||action.op==11||action.op==12||action.op==7||action.op==8){
+        if(action.op==4||action.op==5||action.op==6||action.op==13||action.op==11||action.op==12||action.op==7||action.op==8){
             previous=page;page=Page.CONFIRM;deferred=action;redraw();
         }else submit(action);
     }
     private void back(){
         picked=-1;drag=false;
         if(page==Page.DIRTY||page==Page.CONFIRM){deferred=null;page=previous;}
-        else if(page==Page.PASTE){mc.displayGuiScreen(null);return;}
+        else if(page==Page.PASTE&&model.copyMode){mc.displayGuiScreen(null);return;}
         else if(page==Page.HOME){guard(CLOSE);return;}
         else page=page==Page.BRIDGE?Page.TOOLS:Page.HOME;
         redraw();
@@ -344,7 +362,7 @@ public final class MatrixPanel extends GuiScreen {
         if(waiting)return;
         remember();warning="";
         int id=button.id;
-        if(id==100+model.lane){page=Page.TITLE;redraw();return;}
+        if(id==9||id==100+model.lane){page=Page.TITLE;redraw();return;}
         if(id>=100){guard(new Action(1,id-100,"",Page.HOME));return;}
         if(id>=10&&id<=13){
             int mask=data.getInteger("Media")^(1<<(id-10));
@@ -367,7 +385,6 @@ public final class MatrixPanel extends GuiScreen {
             case 7 -> cycle("Signal",3);
             case 20 -> {filters(0);return;}
             case 21 -> page=Page.LIMITS;
-            case 22 -> page=Page.UPGRADES;
             case 23 -> page=Page.TOOLS;
             case 24 -> {
                 var bank=data.getCompoundTag("Filter");
@@ -392,6 +409,8 @@ public final class MatrixPanel extends GuiScreen {
                 if(!NetworkBook.text(newName,1,40)){warning=tr("bad_label");return;}
                 guard(new Action(2,0,newName,Page.HOME));return;
             }
+            case 86 -> {guard(new Action(4,0,"",Page.HOME));return;}
+            case 87 -> page=Page.PASTE;
             case 79 -> page=Page.BRIDGE;
             case 81 -> bridgeLane=Math.floorMod(bridgeLane+(isShiftKeyDown()?-1:1),9);
             case 82,83 -> {guard(new Action(id==82?7:8,bridgeLane,"",Page.TOOLS));return;}
@@ -410,9 +429,9 @@ public final class MatrixPanel extends GuiScreen {
         redraw();
     }
 
-    private boolean inventoryVisible(){return page==Page.HOME||page==Page.UPGRADES||page==Page.LIMITS;}
+    private boolean inventoryVisible(){return page==Page.HOME||page==Page.LIMITS;}
     private static String tierName(Upgrade tier){return tier==Upgrade.BASE?tr("base"):tier.stack().getDisplayName();}
-    private boolean canInstall(){return page==Page.UPGRADES&&model.local&&!model.allLock&&!waiting;}
+    private boolean canInstall(){return page==Page.HOME&&model.local&&!model.allLock&&!waiting;}
     private Rectangle cardSlot(){return socket;}
     private Rectangle slotArea(int slot){return slots[slot];}
     private int inventoryHit(int mx,int my){
@@ -425,13 +444,13 @@ public final class MatrixPanel extends GuiScreen {
         int slot=picked;
         picked=-1;drag=false;
         if(slot<0||Upgrade.of(stack(slot))!=pickedTier||pickedTier==Upgrade.BASE)return;
-        if(pickedTier!=model.tier)guard(new Action(3,slot,model.tier.id+"/"+pickedTier.id,Page.UPGRADES));
+        if(pickedTier!=model.tier)guard(new Action(3,slot,model.tier.id+"/"+pickedTier.id,Page.HOME));
     }
     private void selectFromInventory(int slot){
         var stack=stack(slot);
-        if(page==Page.UPGRADES&&canInstall()){
-            Upgrade tier=Upgrade.of(stack);
-            if(picked==slot||tier==Upgrade.BASE){picked=-1;drag=false;return;}
+        Upgrade tier=Upgrade.of(stack);
+        if(canInstall()&&tier!=Upgrade.BASE){
+            if(picked==slot){picked=-1;drag=false;return;}
             picked=slot;pickedTier=tier;drag=true;
             if(isShiftKeyDown())placeCard();
         }else if(acceptsGhosts()&&!stack.isEmpty()){
@@ -450,13 +469,18 @@ public final class MatrixPanel extends GuiScreen {
             if(button!=0&&button!=1)return;
             if(button==0&&picked>=0)placeCard();
             else if(picked>=0)picked=-1;
-            else if(model.tier!=Upgrade.BASE)guard(new Action(3,255,model.tier.id,Page.UPGRADES));
+            else if(model.tier!=Upgrade.BASE)guard(new Action(3,255,model.tier.id,Page.HOME));
             return;
         }
         int slot=inventoryHit(mx,my);
         if(slot>=0){
             if(button==0)selectFromInventory(slot);else picked=-1;
             return;
+        }
+        if(picked>=0&&button==0&&acceptsGhosts()){
+            for(int i=0;i<targets.length;i++)if(ghostArea(i).contains(mx,my)){
+                acceptGhost(i,stack(picked));picked=-1;drag=false;return;
+            }
         }
         picked=-1;drag=false;
         if(acceptsGhosts()){
@@ -532,13 +556,26 @@ public final class MatrixPanel extends GuiScreen {
         }
     }
     private String home(int mx,int my){
-        text(tr("node"),10,11,68,MINT);
-        if(sending())text("t",292,80,12,MUTED);
-        else text(tr("priority"),169,80,75,MUTED);
-        text(tr("tag"),9,102,32,MUTED);
+        text("#",164,44,10,MUTED);
+        String[] names={"state","mode","side","type","distribution",sending()?"delay":"priority","signal","range"};
+        for(int i=0;i<names.length;i++){
+            if(i==4&&!sending())continue;
+            int v=row(i);
+            if(i%2==0)drawRect(x+9,y+v-rowStep/2,x+160,y+v-rowStep/2+rowStep,0xff262624);
+            text(tr("ui."+names[i]),12,v-4,i==3?29:62,MUTED);
+        }
+        if(sending())text("t",149,row(5)-4,10,MUTED);
+        text(tr("ui.filter"),176,62,46,TEXT);
+        text(tr("ui.rules"),176,shortScreen()?101:117,72,MUTED);
+        text(tr("ui.upgrade"),176,inventoryY-22,92,MUTED);
+        boolean overCard=socket.contains(mx,my);
+        slotBackground(socket,canInstall()&&(overCard||picked>=0));
+        if(installed.isEmpty())drawCenteredString(fontRenderer,"+",socket.x+9,socket.y+5,MUTED);
+        else icon(installed,socket.x+1,socket.y+1);
         var filter=data.getCompoundTag("Filter");
-        String tooltip=mx>=x+246&&mx<x+304&&my>=y+75&&my<y+94
+        String tooltip=mx>=x+108&&mx<x+158&&my>=y+row(5)-rowStep/2&&my<y+row(5)+(rowStep+1)/2
                 ?sending()?tr("delay_range",model.tier.minDelay):tr("priority_help"):"";
+        if(mx>=x+164&&mx<x+294&&my>=y+41&&my<y+55)tooltip=tr("tag")+" "+label;
         for(int i=0;i<ghosts.length;i++){
             var area=ghostArea(i);
             var n=filter.getCompoundTag("S"+i);
@@ -546,30 +583,38 @@ public final class MatrixPanel extends GuiScreen {
             boolean deny=filter.getBoolean("Blacklist")||n.getBoolean("D");
             int color=deny?RED:MINT;
             int u=area.x,v=area.y;
-            if(hover)OreSkin.SELECTED.blit(u,v,u+area.width,v+area.height);
-            if(n.isEmpty())drawCenteredString(fontRenderer,""+(i+1),u+15,v+6,0xffaba09c);
+            slotBackground(area,hover);
+            if(n.isEmpty())drawCenteredString(fontRenderer,"+",u+9,v+5,0xff90887f);
             else{
-                if(ghosts[i].isEmpty())text(I18n.format("omni.filters.icon"+n.getByte("K")),u-x+7,v-y+7,16,TEXT);
-                else icon(ghosts[i],u+4,v+2);
-                fontRenderer.drawString(deny?"-":"+",u+23,v+7,color);
+                if(ghosts[i].isEmpty())text(I18n.format("omni.filters.icon"+n.getByte("K")),u-x+1,v-y+5,16,TEXT);
+                else icon(ghosts[i],u+1,v+1);
+                drawRect(u,v+17,u+18,v+18,color);
             }
             if(hover){
                 String name=n.isEmpty()?I18n.format("omni.filters.empty"):ghosts[i].isEmpty()?n.getString("Id"):ghosts[i].getDisplayName();
                 tooltip=I18n.format("omni.filters.slot",i+1,name)+"\n"+tr("ghost_help");
             }
         }
+        if(overCard){
+            String help=tr(model.allLock?"locked":model.local?"card_help":"local_only");
+            return tierName(model.tier)+"\n"+help+"\n"+tr("one_card")+"\n"+tr("delay_range",model.tier.minDelay);
+        }
         return tooltip;
     }
+    private void slotBackground(Rectangle r,boolean highlight){
+        drawRect(r.x,r.y,r.x+r.width,r.y+r.height,highlight?0xffec965e:0xff514e49);
+        drawRect(r.x+1,r.y+1,r.x+r.width-1,r.y+r.height-1,highlight?0xff49382e:0xff191918);
+    }
     private void inventory(int mx,int my){
-        text(I18n.format("container.inventory"),10,119,65,MUTED);
-        if(page==Page.HOME)text(tr("header",model.lane+1,channelName(model.lane)),78,119,111,MINT);
+        if(page==Page.LIMITS)text(I18n.format("container.inventory"),10,119,65,MUTED);
         int hover=inventoryHit(mx,my);
         for(int i=0;i<36;i++){
             var rect=slotArea(i);
             ItemStack item=stack(i);
-            boolean card=page==Page.UPGRADES&&Upgrade.of(item)!=Upgrade.BASE;
+            boolean card=canInstall()&&Upgrade.of(item)!=Upgrade.BASE;
             int u=rect.x,v=rect.y;
-            if(i==picked||i==hover)OreSkin.SELECTED.blit(u,v,u+rect.width,v+rect.height);
+            if(page==Page.HOME)slotBackground(rect,i==picked||i==hover||card);
+            else if(i==picked||i==hover)OreSkin.SELECTED.blit(u,v,u+rect.width,v+rect.height);
             else if(card)OreSkin.ROW.blit(u,v,u+rect.width,v+rect.height);
             if(!item.isEmpty()&&(i!=picked||item.getCount()>1)){
                 String count=i!=picked?null:item.getCount()==2?"":Integer.toString(item.getCount()-1);
@@ -580,29 +625,6 @@ public final class MatrixPanel extends GuiScreen {
     private String details(int mx,int my){
         text(tr("page_"+page.name().toLowerCase(Locale.ROOT)),12,10,285,MINT);
         switch(page){
-            case UPGRADES -> {
-                var rect=cardSlot();
-                boolean hover=rect.contains(mx,my);
-                if(canInstall()&&(hover||picked>=0))OreSkin.SELECTED.blit(rect.x,rect.y,rect.x+36,rect.y+36);
-                if(!installed.isEmpty())icon(installed,rect.x+10,rect.y+10);
-                else drawCenteredString(fontRenderer,"+",rect.x+18,rect.y+14,MUTED);
-                int candidate=picked>=0?picked:inventoryHit(mx,my);
-                Upgrade shown=candidate>=0?Upgrade.of(stack(candidate)):Upgrade.BASE;
-                boolean preview=shown!=Upgrade.BASE&&shown!=model.tier;
-                if(!preview)shown=model.tier;
-                text(preview?tr("card_preview",tierName(shown)):tierName(shown),73,31,230,preview?AMBER:MINT);
-                for(int i=0;i<3;i++){
-                    int u=73+i*77;
-                    text(tr("m"+i),u+4,49,65,MUTED);
-                    String unit=i==1?" mB":i==2?" RF":"";
-                    text(shown.formula(i)+unit,u+4,62,65,preview?AMBER:TEXT);
-                }
-                text(tr("delay_range",shown.minDelay),73,81,230,TEXT);
-                text(tr("card_slot"),15,88,59,MUTED);
-                text(tr("one_card"),73,97,230,MUTED);
-                lines(tr(model.allLock?"locked":model.local?"card_help":"local_only"),200,130,100,MUTED);
-                if(hover)return installed.isEmpty()?tr("install"):tr("remove");
-            }
             case LIMITS -> {
                 text(tr("rate"),91,30,81,MUTED);text(tr("batch"),178,30,60,MUTED);
                 text(tr("cap"),12,30,76,MUTED);
@@ -632,7 +654,7 @@ public final class MatrixPanel extends GuiScreen {
             case DIRTY -> lines(tr("draft_help"),16,65,277,TEXT);
             case CONFIRM -> {
                 String key=switch(deferred.op){
-                    case 13 -> "chain_confirm";case 6 -> "batch_confirm";case 11 -> "return_confirm";case 12 -> "clear_confirm";
+                    case 4 -> "ui.copy_confirm";case 13 -> "chain_confirm";case 6 -> "batch_confirm";case 11 -> "return_confirm";case 12 -> "clear_confirm";
                     case 7,8 -> "bridge_confirm";default -> "paste_confirm";
                 };
                 lines(tr(key,deferred.op==13?model.chainSize:model.groupSize),16,44,277,TEXT);
@@ -648,7 +670,17 @@ public final class MatrixPanel extends GuiScreen {
 
     @Override public void drawScreen(int mx,int my,float partial){
         drawDefaultBackground();
-        OreSkin.background("node_"+page.name().toLowerCase(java.util.Locale.ROOT),x,y,W,H);
+        if(page==Page.HOME){
+            drawRect(x,y,x+HOME_WIDTH,y+panelHeight,0xff141413);
+            drawRect(x+1,y+1,x+303,y+panelHeight-1,0xff514e49);
+            drawRect(x+2,y+2,x+302,y+panelHeight-2,0xff302e2d);
+            drawRect(x+3,y+3,x+301,y+56,0xff191919);
+            drawRect(x+166,y+60,x+167,y+inventoryY-8,0xff514e49);
+            int divider=shortScreen()?114:141;
+            drawRect(x+176,y+divider,x+293,y+divider+1,0xff514e49);
+            for(int line:new int[]{56,inventoryY-5,panelHeight-19})
+                drawRect(x+9,y+line,x+295,y+line+1,0xff514e49);
+        }else OreSkin.background("node_"+page.name().toLowerCase(java.util.Locale.ROOT),x,y,W,H);
         String tip=page==Page.HOME?home(mx,my):details(mx,my);
         if(inventoryVisible())inventory(mx,my);
         String status=warning;
@@ -665,9 +697,14 @@ public final class MatrixPanel extends GuiScreen {
         }
         int left=page==Page.HOME?68:85;
         int width=page==Page.LIMITS?128:page==Page.HOME?170:215;
-        text(status,left,211,width,color);
-        if(mx>=x+left&&mx<x+left+width&&my>=y+206&&my<y+225)tip=status;
-        for(var f:fields)f.drawTextBox();
+        int statusY=page==Page.HOME?panelHeight-14:211;
+        if(page==Page.HOME)left=(HOME_WIDTH-Math.min(width,fontRenderer.getStringWidth(status)))/2;
+        text(status,left,statusY,width,color);
+        if(mx>=x+left&&mx<x+left+width&&my>=y+statusY-3&&my<y+statusY+11)tip=status;
+        for(var f:fields){
+            f.drawTextBox();
+            if(page==Page.HOME&&f.getId()==0&&f.getText().isEmpty()&&!f.isFocused())text(tr("tag"),180,44,100,MUTED);
+        }
         super.drawScreen(mx,my,partial);
         for(var b:buttonList)if(b instanceof NodeButton button&&button.isMouseOver()){
             if(!button.hint.isEmpty())tip=button.hint;

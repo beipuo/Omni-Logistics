@@ -58,7 +58,7 @@ public final class MatrixEdit {
         v.allLock = m.hasUnsettled();
         v.recoverable=m.lanes[s.lane].returnable();
         v.config = GhostData.encode(Matrix.config(m.lanes[v.lane]));
-        NodeTemplate clip=v.copyMode?NodeTemplate.read(p):null;
+        NodeTemplate clip=v.local?NodeTemplate.read(p):null;
         if(clip!=null&&clip.accepts(m)){
             v.hasTemplate=true;
             v.templateLabel=clip.label();
@@ -211,8 +211,9 @@ public final class MatrixEdit {
                 yield id != null && m.changeNetwork(id);
             }
             case 3 -> card(p,m,c.arg,c.label);
+            case 4 -> m.permits(p,true)&&NodeTemplate.copy(p,m);
             case 5,6,13 -> {
-                if(WrenchItem.mode(p.getHeldItemMainhand())!=WrenchItem.COPY||!m.permits(p,true))yield false;
+                if(p.getHeldItemMainhand().getItem()!=Omni.wrench||!m.permits(p,true))yield false;
                 NodeTemplate template=NodeTemplate.read(p);
                 Preview seen=s.previews.get(c.op);
                 if(template==null||seen==null||!template.accepts(m))yield false;
@@ -226,7 +227,7 @@ public final class MatrixEdit {
             case 8 -> !lane.busy() && book.setBridge(m.id(),s.lane,m.owner,m.net,null,0);
             case 11 -> lane.recover();
             case 12 -> {
-                if(WrenchItem.mode(p.getHeldItemMainhand())!=WrenchItem.COPY)yield false;
+                if(p.getHeldItemMainhand().getItem()!=Omni.wrench||!m.permits(p,true))yield false;
                 NodeTemplate.clear(p.getHeldItemMainhand());
                 p.inventory.markDirty();yield true;
             }

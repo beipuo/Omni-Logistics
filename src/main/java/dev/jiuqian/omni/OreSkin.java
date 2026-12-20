@@ -49,6 +49,7 @@ enum OreSkin {
 
     static final class Field extends GuiTextField {
         private final int left,top,right,bottom;
+        boolean graphite;
         Field(int id,FontRenderer font,int x,int y,int w,int h){
             super(id,font,x+4,y+(h-8)/2,w-8,8);
             left=x;top=y;right=x+w;bottom=y+h;
@@ -56,7 +57,10 @@ enum OreSkin {
         }
         @Override public void drawTextBox(){
             if(!getVisible())return;
-            (isFocused()?FOCUS:SLOT).blit(left,top,right,bottom);
+            if(graphite){
+                Gui.drawRect(left,top,right,bottom,0xff262624);
+                Gui.drawRect(left,bottom-1,right,bottom,isFocused()?0xffec965e:0xff514e49);
+            }else (isFocused()?FOCUS:SLOT).blit(left,top,right,bottom);
             super.drawTextBox();
         }
         @Override public boolean mouseClicked(int x,int y,int button){
